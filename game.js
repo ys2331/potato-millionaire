@@ -91,6 +91,7 @@
     $('btnUpgrade').classList.toggle('alert', !!(nu && s.coins >= core.unlockCost(nu)) || !!(core.nextTier && s.coins >= core.shopCost()));
     $('btnHire').classList.toggle('alert', !!(core.hireUnlocked() && C.HELPERS.some(h => core.stageUsable(h.stage) && s.coins >= core.helperHireCost(h.id))));
     refreshDrawerButtons();
+    checkRecommend();
   }
 
   /** 只更新按钮可买状态，绝不重建 DOM —— 保证抽屉拖动滚动不被打断 */
@@ -222,6 +223,48 @@
       hint(id === 'knife1' ? '刀变大了 · 削一下顶过去两下' : C.UNLOCK[id].desc);
     }
     if (k === 'hire' && ok) toast('新人来上工了', true);
+  });
+
+  /* ---------- 够钱推荐卡：攒够钱那一刻递一张小卡，点一下直接买 ---------- */
+  let recOn = localStorage.getItem('potato-rec') !== 'off';
+  let recPrevCoins = 0, recAct = '', recHideTimer = 0;
+  const recShown = new Set(), recDismissed = new Set();
+
+  function checkRecommend() {
+    const c = core.state.coins, was = recPrevCoins;
+    recPrevCoins = c;
+    if (!recOn || !started || modalEl || tutorialActive || drawerType) return;
+    const r = core.recommend();
+    if (!r || recShown.has(r.act) || recDismissed.has(r.act)) return;
+    if (was >= r.cost) return; // 只在「刚刚攒够」的那一刻弹，挂机回来不会连环弹
+    recShown.add(r.act);
+    showRec(r);
+  }
+  function showRec(r) {
+    recAct = r.act;
+    $('recImg').src = icoPath(r.art);
+    $('recName').textContent = r.name;
+    $('recDesc').textContent = r.desc;
+    $('recCost').textContent = fmt(r.cost);
+    const el = $('recCard'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    A.sfx('coin');
+    clearTimeout(recHideTimer); recHideTimer = setTimeout(hideRec, 8000);
+  }
+  function hideRec() { clearTimeout(recHideTimer); $('recCard').classList.remove('on'); recAct = ''; }
+  $('recClose').addEventListener('click', () => { if (recAct) recDismissed.add(recAct); hideRec(); });
+  $('recBuy').addEventListener('click', () => {
+    const act = recAct; if (!act) return;
+    const [k, id] = act.split(':');
+    let ok = false;
+    if (k === 'unlock') ok = core.buyUnlock(id);
+    else if (k === 'up') ok = core.buyUpgrade(id);
+    else if (k === 'hire') ok = core.hire(id);
+    else if (k === 'hlv') ok = core.upgradeHelper(id);
+    else if (k === 'shop') ok = core.buyShop();
+    if (!ok) { A.sfx('error'); hideRec(); return; }
+    A.sfx('tick');
+    recShown.delete(act); // 买掉后，同一升级的下一级还能再被推荐
+    hideRec(); updateTop();
   });
 
   /* ---------- 经营页信息卡 ---------- */
@@ -433,6 +476,7 @@
       '<button class="btn ghost press" data-s="export">复制导出码</button>' +
       '<button class="btn ghost press" data-s="import">粘贴导入存档</button>' +
       '<button class="btn ghost press" data-s="sound">' + (A.enabled ? '关闭音效' : '打开音效') + '</button>' +
+      '<button class="btn ghost press" data-s="rec">升级推荐：' + (recOn ? '开' : '关') + '</button>' +
       '<button class="btn ghost press" data-s="reset" style="color:#FF5B6E">重新开局</button>' +
       '<button class="btn press" data-m="close">返 回</button>');
     card.addEventListener('click', e => {
@@ -446,6 +490,7 @@
         const code = prompt('粘贴 POTATO1. 开头的导出码：');
         if (code) { if (core.importCode(code.trim())) { toast('存档已恢复', true); location.reload(); } else toast('坏码，已拒绝且不覆盖存档'); }
       } else if (k === 'sound') { A.setEnabled(!A.enabled); b.textContent = A.enabled ? '关闭音效' : '打开音效'; }
+      else if (k === 'rec') { recOn = !recOn; localStorage.setItem('potato-rec', recOn ? 'on' : 'off'); b.textContent = '升级推荐：' + (recOn ? '开' : '关'); if (!recOn) hideRec(); }
       else if (k === 'reset') { if (confirm('真的要从一颗土豆重新开始吗？')) { core.reset(); location.reload(); } }
     });
   }
@@ -470,6 +515,7 @@
     ['隐藏菜单', () => { core.state.hiddenMenu = true; core.state.stats.hiddenClues = 3; toast('隐藏菜单已解锁', true); }, ''],
     ['结局', () => { core.state.ended = false; showEnding(); }, ''],
     ['清存档重开', () => { core.reset(); location.reload(); }, 's'],
+    ['设置面板', () => openSettings(), ''],
   ];
   function buildDirector() {
     $('dgrid').innerHTML = DIR.map((d, i) => '<button data-d="' + i + '"' + (d[2] === 's' ? ' class="hi"' : '') + '>' + d[0] + '</button>').join('');
@@ -498,6 +544,7 @@
   $('btnAch').addEventListener('click', () => openDrawer('ach'));
   $('btnAd').addEventListener('click', openAd);
   $('btnSound').addEventListener('click', () => { A.setEnabled(!A.enabled); A.sfx('tick'); updateTop(); });
+  $('btnSet').addEventListener('click', openSettings);
   $('dClose').addEventListener('click', closeDrawer);
   $('drawerMask').addEventListener('click', closeDrawer);
   $('pipeline').addEventListener('click', () => hint('老板当场结工钱 · 这栏只是今天的备料'));

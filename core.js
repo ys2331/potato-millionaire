@@ -275,6 +275,40 @@
       return null;
     }
 
+    /** 推荐升级：固定的「下一步该买什么」顺序，返回当前刚好买得起的第一件（纯逻辑，可单测） */
+    recommend() {
+      const s = this.state, list = [];
+      const nu = this.nextUnlock();
+      if (nu) {
+        const u = UNLOCK[nu];
+        list.push({ act: 'unlock:' + nu, name: u.name, cost: this.unlockCost(nu),
+          art: { knife1: 'knife-fruit', chop: 'knife-chef', cook: 'wok', serve: 'char-waiter' }[nu], desc: u.desc });
+      }
+      const UPG_ART = { peel: 'tool-peeler', chop: 'knife-chef', cook: 'wok-food', serve: 'char-waiter' };
+      for (const u of UPGRADES) {
+        if (!this.stageUsable(u.stage)) continue;
+        const lv = s.upgrades[u.id];
+        const eff = u.kind === 'speed' ? '手动速度 +' + Math.round(u.pct * 100) + '%'
+          : u.kind === 'price' ? '售价 +' + Math.round(u.pct * 100) + '%' : '排队 +' + u.pct + ' 人';
+        list.push({ act: 'up:' + u.id, name: u.name, cost: this.upgradeCost(u.id), art: UPG_ART[u.stage],
+          desc: eff + ' · Lv' + lv + '→Lv' + (lv + 1) });
+      }
+      if (this.hireUnlocked()) {
+        for (const h of HELPERS) {
+          if (!this.stageUsable(h.stage) || s.helpers[h.id] >= HELPER_MAX_COUNT) continue;
+          list.push({ act: 'hire:' + h.id, name: '招 ' + h.name, cost: this.helperHireCost(h.id), art: h.art,
+            desc: '自动' + STAGE_MAP[h.stage].name + ' ' + h.rate + '/秒' });
+        }
+        for (const h of HELPERS) {
+          if (s.helpers[h.id] <= 0 || s.helperLevels[h.id] >= HELPER_MAX_LEVEL) continue;
+          list.push({ act: 'hlv:' + h.id, name: h.name + '升级', cost: this.helperUpgradeCost(h.id), art: 'ui-star',
+            desc: 'Lv' + s.helperLevels[h.id] + '→Lv' + (s.helperLevels[h.id] + 1) + ' · 效率 +15%' });
+        }
+      }
+      if (this.nextTier) list.push({ act: 'shop', name: '买下' + this.nextTier.name, cost: this.shopCost(), art: 'ui-shop', desc: this.nextTier.text });
+      return list.find(x => x.cost <= s.coins) || null;
+    }
+
     /* --- 主循环 --- */
     tick(dt) {
       const s = this.state;

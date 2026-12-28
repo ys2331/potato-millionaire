@@ -30,6 +30,7 @@
       <button class="hudbtn glass press" id="btnAd" style="display:none"><img src="assets/sprites/ui-play-ad.png" alt=""><span>看广告<small id="adLeft">剩余 10 次</small></span></button>
       <button class="hudbtn glass press" id="btnAch"><img src="assets/sprites/ui-trophy.png" alt=""><span>成就<small id="achCount">0 / 19</small></span></button>
       <button class="hudbtn glass press" id="btnSound"><img src="assets/sprites/ui-heart.png" alt=""><span>音效<small id="soundState">开</small></span></button>
+      <button class="hudbtn glass press" id="btnSet"><img src="assets/sprites/ui-settings.png" alt=""><span>设置<small>存档 / 推荐</small></span></button>
     </div>
     <div id="dailyTag" class="glass"></div>
     <div id="coldTag">店里有点冷清…</div>
@@ -55,6 +56,13 @@
     <div id="tutorial">
       <div id="tutHighlight"></div>
       <div id="tutCard"><div class="tt" id="tutText"></div><div class="ts" id="tutSub"></div><button class="btn tb" id="tutNext">知道了</button></div>
+    </div>
+
+    <div id="recCard" class="glass">
+      <div class="rt">推 荐 升 级</div>
+      <button class="rx press" id="recClose" aria-label="关闭">✕</button>
+      <div class="rbody"><img id="recImg" src="assets/sprites/ui-upgrade.png" alt=""><div class="rtxt"><b id="recName"></b><small id="recDesc"></small></div></div>
+      <button class="rbuy press" id="recBuy"><img src="assets/sprites/coin.png" alt=""><span id="recCost">0</span> 币 · 立 即 购 买</button>
     </div>
 
     <div id="modalRoot"></div>
