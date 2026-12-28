@@ -15,6 +15,8 @@ const get = p => new Promise(r => http.get({ host: '127.0.0.1', port: 9222, path
     moreBox:(()=>{const r=document.getElementById('hudMore').getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height)};})(),
     btnCount:[...document.querySelectorAll('#hudMenu .hudbtn')].filter(b=>getComputedStyle(b).display!=='none').length,
     badge:document.getElementById('hudBadge').textContent,hint:document.getElementById('hudMore').classList.contains('hint'),
+    badgeDisplay:getComputedStyle(document.getElementById('hudBadge')).display,
+    badgeBg:getComputedStyle(document.getElementById('hudBadge')).backgroundColor,
     err:(window.__errs||[]).join('|')||'none'}))()`);
 
   await send('Page.enable');
@@ -42,5 +44,11 @@ const get = p => new Promise(r => http.get({ host: '127.0.0.1', port: 9222, path
 
   console.log('6 广告可看时角标', await ev(`(()=>{__core.state.playSec=9999;__core.state.ad.lastWatch=-1e12;return null;})()`) || '', await (async () => { await wait(350); return state(); })());
   console.log('7 运行时错误', await ev(`(window.__errs||[]).join('|')||'none'`));
+
+  // 流量版零广告：角标不该常驻显示一个误导性的「10」
+  await send('Page.navigate', { url: 'http://127.0.0.1:8901/index.html?fresh=1&go=1&noguide=1&nooffline=1&noad=1' });
+  await wait(2300);
+  console.log('8 流量版无广告角标隐藏', await state());
+  console.log('9 流量版无错误', await ev(`(window.__errs||[]).join('|')||'none'`));
   ws.close();
 })();

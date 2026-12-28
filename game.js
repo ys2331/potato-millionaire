@@ -88,6 +88,7 @@
     $('btnAd').style.opacity = adOk ? '1' : '.55';
     $('hudMore').classList.toggle('hint', !core.mode.noAd && adOk);
     $('hudBadge').textContent = core.adLeft();
+    $('hudBadge').style.display = core.mode.noAd ? 'none' : 'flex'; // 角标常驻显示剩余次数；流量版零广告则隐藏
     $('soundState').textContent = A.enabled ? '开' : '关';
     // 可买提示圆点
     const nu = core.nextUnlock();

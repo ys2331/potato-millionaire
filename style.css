@@ -56,8 +56,8 @@ body{background:radial-gradient(120% 90% at 50% 0%,#FFF1F5 0%,#F6D8E3 55%,#EFC6D
 #hudLeft{position:absolute;left:24px;top:322px;width:186px;display:flex;flex-direction:column;gap:12px;z-index:19}
 .hudmore{width:76px;height:76px;border-radius:26px;border:1.5px solid #fff;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:var(--shadow);flex:none}
 .hudmore img{width:46px;height:46px;object-fit:contain}
-#hudBadge{position:absolute;right:-7px;top:-7px;min-width:32px;height:32px;border-radius:99px;background:#FF6B9D;color:#fff;font-size:18px;font-weight:800;display:none;align-items:center;justify-content:center;padding:0 8px;box-shadow:0 0 0 3px #fff;font-family:var(--font);font-style:normal}
-.hudmore.hint #hudBadge{display:flex;animation:dotpulse 1.4s infinite}
+#hudBadge{position:absolute;right:-7px;top:-7px;min-width:32px;height:32px;border-radius:99px;background:#C9A2B4;color:#fff;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 8px;box-shadow:0 0 0 3px #fff;font-family:var(--font);font-style:normal}
+.hudmore.hint #hudBadge{background:#FF6B9D;animation:dotpulse 1.4s infinite}
 #hudMenu{display:none;flex-direction:column;gap:12px}
 #hudMenu.on{display:flex;animation:menuin .25s cubic-bezier(.2,1.4,.4,1)}
 @keyframes menuin{from{transform:translateY(-10px) scale(.96);opacity:0}to{transform:none;opacity:1}}
