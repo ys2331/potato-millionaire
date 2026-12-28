@@ -225,35 +225,58 @@
     if (k === 'hire' && ok) toast('新人来上工了', true);
   });
 
-  /* ---------- 够钱推荐卡：攒够钱那一刻递一张小卡，点一下直接买 ---------- */
+  /* ---------- 够钱推荐卡：自动弹 → 倒数 → 自动买 / 自动收起，全程不用手点 ---------- */
+  const REC_BUY_MS = 3200;   // 自动购买前的可撤销窗口
+  const REC_HIDE_MS = 8000;  // 关闭自动购买时的展示时长
+  const REC_GAP_MS = 2600;   // 买完一件后的间隔，防连环弹
+  const REC_REST_MS = 12000; // 自动收起后的冷却，之后仍会自动再弹
+  const REC_SKIP_MS = 60000; // 点 ✕ 跳过这一件的时长
   let recOn = localStorage.getItem('potato-rec') !== 'off';
-  let recPrevCoins = 0, recAct = '', recHideTimer = 0;
-  const recShown = new Set(), recDismissed = new Set();
+  let recAuto = localStorage.getItem('potato-rec-auto') !== 'off';
+  let recAct = '', recDeadline = 0, recNextShow = 0, recBuyTimer = 0, recHideTimer = 0;
+  const recSkip = new Map();
 
   function checkRecommend() {
-    const c = core.state.coins, was = recPrevCoins;
-    recPrevCoins = c;
-    if (!recOn || !started || modalEl || tutorialActive || drawerType) return;
+    const now = performance.now();
+    // 引导 / 弹窗 / 抽屉期间不打扰，但也不清空状态，结束后会自己弹回来
+    if (!recOn || !started || modalEl || tutorialActive || drawerType) { if (recAct) hideRec(); return; }
     const r = core.recommend();
-    if (!r || recShown.has(r.act) || recDismissed.has(r.act)) return;
-    if (was >= r.cost) return; // 只在「刚刚攒够」的那一刻弹，挂机回来不会连环弹
-    recShown.add(r.act);
+    if (!r) { if (recAct) hideRec(); return; }
+    if (recAct === r.act) { updateRecBar(now); return; }
+    if (recAct) hideRec();                       // 推荐项变了，旧卡自动收起
+    if (now < recNextShow || (recSkip.get(r.act) || 0) > now) return;
     showRec(r);
   }
   function showRec(r) {
+    const now = performance.now();
     recAct = r.act;
+    recDeadline = now + (recAuto ? REC_BUY_MS : REC_HIDE_MS);
     $('recImg').src = icoPath(r.art);
     $('recName').textContent = r.name;
     $('recDesc').textContent = r.desc;
     $('recCost').textContent = fmt(r.cost);
+    $('recFoot').textContent = recAuto ? '3 秒后自动购买 · ✕ 可取消' : '8 秒后自动收起';
+    $('recBar').style.width = '100%';
     const el = $('recCard'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
     A.sfx('coin');
-    clearTimeout(recHideTimer); recHideTimer = setTimeout(hideRec, 8000);
+    clearTimeout(recBuyTimer); clearTimeout(recHideTimer);
+    if (recAuto) recBuyTimer = setTimeout(doRecBuy, REC_BUY_MS);
+    recHideTimer = setTimeout(() => { hideRec(); recNextShow = performance.now() + REC_REST_MS; }, recAuto ? REC_BUY_MS + 400 : REC_HIDE_MS);
   }
-  function hideRec() { clearTimeout(recHideTimer); $('recCard').classList.remove('on'); recAct = ''; }
-  $('recClose').addEventListener('click', () => { if (recAct) recDismissed.add(recAct); hideRec(); });
-  $('recBuy').addEventListener('click', () => {
+  function updateRecBar(now) {
+    const left = Math.max(0, recDeadline - now);
+    $('recBar').style.width = (clamp(left / (recAuto ? REC_BUY_MS : REC_HIDE_MS), 0, 1) * 100).toFixed(1) + '%';
+    if (recAuto) $('recFoot').textContent = Math.max(1, Math.ceil(left / 1000)) + ' 秒后自动购买 · ✕ 可取消';
+  }
+  function hideRec() {
+    clearTimeout(recBuyTimer); clearTimeout(recHideTimer);
+    $('recCard').classList.remove('on'); recAct = '';
+  }
+  function doRecBuy() {
     const act = recAct; if (!act) return;
+    const r = core.recommend();
+    // 倒数期间状态可能变了（买了别的 / 钱被花掉），只买当前仍推荐且买得起的那一件
+    if (!r || r.act !== act || core.state.coins < r.cost) { hideRec(); return; }
     const [k, id] = act.split(':');
     let ok = false;
     if (k === 'unlock') ok = core.buyUnlock(id);
@@ -262,10 +285,16 @@
     else if (k === 'hlv') ok = core.upgradeHelper(id);
     else if (k === 'shop') ok = core.buyShop();
     if (!ok) { A.sfx('error'); hideRec(); return; }
-    A.sfx('tick');
-    recShown.delete(act); // 买掉后，同一升级的下一级还能再被推荐
-    hideRec(); updateTop();
+    A.sfx('unlock'); toast('已自动购买 · ' + r.name, true);
+    hideRec();
+    recNextShow = performance.now() + REC_GAP_MS; // 间隔后再自动推下一件（须在 updateTop 前设）
+    updateTop();
+  }
+  $('recClose').addEventListener('click', () => {
+    if (recAct) recSkip.set(recAct, performance.now() + REC_SKIP_MS);
+    hideRec(); recNextShow = performance.now() + 800;
   });
+  $('recBuy').addEventListener('click', doRecBuy);
 
   /* ---------- 经营页信息卡 ---------- */
   let infoCard = null;
@@ -477,6 +506,7 @@
       '<button class="btn ghost press" data-s="import">粘贴导入存档</button>' +
       '<button class="btn ghost press" data-s="sound">' + (A.enabled ? '关闭音效' : '打开音效') + '</button>' +
       '<button class="btn ghost press" data-s="rec">升级推荐：' + (recOn ? '开' : '关') + '</button>' +
+      '<button class="btn ghost press" data-s="recAuto">自动购买：' + (recAuto ? '开' : '关') + '</button>' +
       '<button class="btn ghost press" data-s="reset" style="color:#FF5B6E">重新开局</button>' +
       '<button class="btn press" data-m="close">返 回</button>');
     card.addEventListener('click', e => {
@@ -491,6 +521,7 @@
         if (code) { if (core.importCode(code.trim())) { toast('存档已恢复', true); location.reload(); } else toast('坏码，已拒绝且不覆盖存档'); }
       } else if (k === 'sound') { A.setEnabled(!A.enabled); b.textContent = A.enabled ? '关闭音效' : '打开音效'; }
       else if (k === 'rec') { recOn = !recOn; localStorage.setItem('potato-rec', recOn ? 'on' : 'off'); b.textContent = '升级推荐：' + (recOn ? '开' : '关'); if (!recOn) hideRec(); }
+      else if (k === 'recAuto') { recAuto = !recAuto; localStorage.setItem('potato-rec-auto', recAuto ? 'on' : 'off'); b.textContent = '自动购买：' + (recAuto ? '开' : '关'); clearTimeout(recBuyTimer); hideRec(); recNextShow = performance.now() + 600; }
       else if (k === 'reset') { if (confirm('真的要从一颗土豆重新开始吗？')) { core.reset(); location.reload(); } }
     });
   }
