@@ -13,6 +13,7 @@
   'use strict';
 
   /* ---------- 配置 ---------- */
+  // 每完成一道工序，老板立刻结一次工钱（不是囤货再卖）
   const STAGES = [
     { id: 'peel',  name: '削土豆',   work: 1400, price: 4,  buffer: 5 },
     { id: 'chop',  name: '切菜',     work: 1800, price: 9,  buffer: 3 },
@@ -21,14 +22,15 @@
   ];
   const STAGE_MAP = Object.fromEntries(STAGES.map(s => [s.id, s]));
 
-  // 严格线性解锁链
+  // 严格线性解锁链：水果刀是第一个够得着的小目标，菜刀往后遥遥无期
+  // 招人不在这条链上 —— 必须「买下饭店」之后才开放
   const UNLOCK = {
-    chop:  { cost: 200,  name: '水果刀',      desc: '解锁切菜工位 · 刀变大' },
-    cook:  { cost: 500,  name: '菜刀 + 炒锅', desc: '解锁炒菜工位 · 锅上灶' },
-    serve: { cost: 550,  name: '上菜收银',    desc: '解锁前台工位' },
-    hire:  { cost: 350,  name: '招人',        desc: '解锁真人帮工' },
+    knife1: { cost: 120,  name: '水果刀',      desc: '刀变大 · 削皮范围 x1.25 · 手速 x1.15' },
+    chop:   { cost: 900,  name: '菜刀 + 砧板', desc: '解锁切菜工位 · 刀再变大' },
+    cook:   { cost: 3200, name: '炒锅上灶',    desc: '解锁炒菜工位 · 锅气升腾' },
+    serve:  { cost: 9000, name: '上菜收银',    desc: '解锁前台工位' },
   };
-  const CHAIN = ['chop', 'cook', 'serve', 'hire'];
+  const CHAIN = ['knife1', 'chop', 'cook', 'serve'];
 
   const KNIVES = [
     { name: '削皮刀', rangeMul: 1,    speedMul: 1 },
@@ -59,10 +61,10 @@
 
   const SHOP_TIERS = [
     { name: '大排档打工', cost: 0,        priceMul: 1,   queue: 0,  art: 'shop-tier1', text: '老板管饭，土豆管够' },
-    { name: '樱花小饭馆', cost: 2500,     priceMul: 1.5, queue: 4,  art: 'shop-tier1', text: '售价 x1→x1.5 · 排队 0→4人' },
-    { name: '小餐厅',     cost: 120000,   priceMul: 2.2, queue: 6,  art: 'shop-tier2', text: '售价 x1.5→x2.2 · 排队 4→6人' },
-    { name: '大酒店',     cost: 1200000,  priceMul: 3.5, queue: 8,  art: 'shop-tier3', text: '售价 x2.2→x3.5 · 排队 6→8人' },
-    { name: '餐饮帝国',   cost: 15000000, priceMul: 6,   queue: 10, art: 'shop-tier4', text: '售价 x3.5→x6 · 排队 8→10人' },
+    { name: '樱花小饭馆', cost: 20000,    priceMul: 1.5, queue: 4,  art: 'shop-tier1', text: '买下自己的店 · 才能开始招人' },
+    { name: '小餐厅',     cost: 150000,   priceMul: 2.2, queue: 6,  art: 'shop-tier2', text: '售价 x1.5→x2.2 · 排队 4→6人' },
+    { name: '大酒店',     cost: 1800000,  priceMul: 3.5, queue: 8,  art: 'shop-tier3', text: '售价 x2.2→x3.5 · 排队 6→8人' },
+    { name: '餐饮帝国',   cost: 20000000, priceMul: 6,   queue: 10, art: 'shop-tier4', text: '售价 x3.5→x6 · 排队 8→10人' },
   ];
 
   const GOALS = [
@@ -78,7 +80,8 @@
     { title: '买下月球',     lifetime: 1000000000, text: '月球改名：土豆星' },
   ];
 
-  const AD = { unlockAfterSec: 900, durationSec: 120, cooldownSec: 600, mockWatchSec: 3, dailyCap: 10, firstGateSec: 60 };
+  // 广告在「菜刀遥遥无期」的瓶颈期开放，才真的有加速意义
+  const AD = { unlockAfterSec: 600, durationSec: 120, cooldownSec: 600, mockWatchSec: 3, dailyCap: 10, firstGateSec: 60 };
   const OFFLINE = { efficiency: 0.4, capSec: 8 * 3600, minSec: 300 };
   const SPECIALS = [
     { stage: 'peel',  name: '今日时令 · 新土豆上市，削好售价 x1.5' },
@@ -144,7 +147,7 @@
       stock: { peel: 0, chop: 0, cook: 0, serve: 0 },
       work:  { peel: 0, chop: 0, cook: 0, serve: 0 },
       knifeLevel: 0,
-      unlocks: { chop: false, cook: false, serve: false, hire: false },
+      unlocks: { knife1: false, chop: false, cook: false, serve: false },
       helpers: { peeler: 0, chopper: 0, chef: 0, waiter: 0 },
       helperLevels: { peeler: 0, chopper: 0, chef: 0, waiter: 0 },
       upgrades: { peelRange: 0, peelSpeed: 0, chopSpeed: 0, cookQuality: 0, serveCharm: 0, marketing: 0 },
@@ -174,6 +177,8 @@
       opts = opts || {};
       this.storage = opts.storage || null;
       this.now = opts.now || (() => Date.now());
+      // 抖音流量版：pace<1 全面加速解锁、noAd 关掉广告入口
+      this.mode = { pace: opts.pace || 1, noAd: !!opts.noAd };
       this._ev = {};
       this.state = freshState(this.now());
       this._acc = { peel: 0, chop: 0, cook: 0, serve: 0 };
@@ -236,12 +241,16 @@
       }
       return r * (this.adBuffType === 'speed' ? 2 : 1);
     }
-    helperHireCost(id) { return Math.round(HELPER_MAP[id].hireCost * Math.pow(1.18, this.state.helpers[id])); }
+    unlockCost(key) { return UNLOCK[key] ? Math.round(UNLOCK[key].cost * this.mode.pace) : Infinity; }
+    shopCost() { return this.nextTier ? Math.round(this.nextTier.cost * this.mode.pace) : Infinity; }
+    helperHireCost(id) { return Math.round(HELPER_MAP[id].hireCost * Math.pow(1.18, this.state.helpers[id]) * this.mode.pace); }
     helperUpgradeCost(id) {
       const lv = this.state.helperLevels[id];
-      return Math.round(HELPER_MAP[id].hireCost * 0.9 * Math.pow(1.55, lv));
+      return Math.round(HELPER_MAP[id].hireCost * 0.9 * Math.pow(1.55, lv) * this.mode.pace);
     }
-    upgradeCost(id) { const u = UPGRADE_MAP[id]; return Math.round(u.baseCost * Math.pow(u.growth, this.state.upgrades[id])); }
+    upgradeCost(id) { const u = UPGRADE_MAP[id]; return Math.round(u.baseCost * Math.pow(u.growth, this.state.upgrades[id]) * this.mode.pace); }
+    /** 招人是「买下饭店」之后才有的权利，不在解锁链上 */
+    hireUnlocked() { return this.state.shopTier >= 1; }
     /** 回本秒数：价格 ÷ 边际净收益（扣工资），真实口径 */
     payback(cost, deltaPerSec) { return deltaPerSec > 0.0001 ? cost / deltaPerSec : Infinity; }
     hirePayback(id) {
@@ -316,15 +325,20 @@
     }
     upstream(st) { return { peel: null, chop: 'peel', cook: 'chop', serve: 'cook' }[st]; }
 
-    /** 完成一件产品：进库存（钱在「卖」时结算，形成加工增值的真实取舍） */
+    /** 完成一道工序：进库存，老板当场结一次工钱（打工人是计件的，不经手卖货） */
     produce(st, source) {
       const s = this.state;
       const up = this.upstream(st);
       if (up && s.stock[up] <= 0) { if (source === 'manual') this.emit('toast', '原料断档了，先补上游'); return false; }
       if (up) s.stock[up] -= 1;
-      s.stock[st] += 1;
+      // 备料筐最多 30，放不下的老板收走（工钱照结，不会堆出天数字）
+      s.stock[st] = Math.min(30, s.stock[st] + 1);
       const key = { peel: 'peeled', chop: 'chopped', cook: 'cooked', serve: 'served' }[st];
       s.stats[key] += 1;
+      const earned = this.unitPrice(st);
+      this.addCoins(earned);
+      this._lastRevenue += earned;
+      this.emit('earn', { stage: st, source, amount: earned });
       if (st === 'serve') { s.reputation = clamp(s.reputation + 0.12, 0, 100); }
       if (st === 'cook') {
         s.stats.cookSinceClue += 1;
@@ -356,27 +370,6 @@
     }
     workPct(st) { return clamp(this.state.work[st] / STAGE_MAP[st].work, 0, 1); }
 
-    /** 卖库存：只为「已解锁的下游工位」留缓冲防断档；开局只削土豆时不留，保证削一个就能卖一个 */
-    sellable(st) {
-      const downstream = { peel: 'chop', chop: 'cook', cook: 'serve', serve: null }[st];
-      const buf = downstream && this.stageUsable(downstream) ? STAGE_MAP[st].buffer : 0;
-      return Math.max(0, this.state.stock[st] - buf);
-    }
-    sell(st) {
-      const n = this.sellable(st);
-      if (n <= 0) return 0; // 提示交给调用方，绝不因一键全卖而连发 4 条 toast 糊屏
-      const p = this.unitPrice(st), total = n * p;
-      this.state.stock[st] -= n;
-      this.addCoins(total);
-      this._lastRevenue += total;
-      this.emit('sell', { stage: st, count: n, total, price: p });
-      return total;
-    }
-    sellAll() {
-      let total = 0;
-      for (const st of ['serve', 'cook', 'chop', 'peel']) total += this.sell(st);
-      return total;
-    }
     addCoins(n) { this.state.coins += n; this.state.lifetime += n; }
 
     /* --- 购买 --- */
@@ -384,11 +377,12 @@
       const u = UNLOCK[key], s = this.state;
       if (!u || s.unlocks[key]) return false;
       if (this.nextUnlock() !== key) return false;
-      if (s.coins < u.cost) return false;
-      s.coins -= u.cost;
+      const c = this.unlockCost(key);
+      if (s.coins < c) return false;
+      s.coins -= c;
       s.unlocks[key] = true;
-      if (key === 'chop') s.knifeLevel = 1;
-      if (key === 'cook') s.knifeLevel = 2;
+      if (key === 'knife1') s.knifeLevel = 1;
+      if (key === 'chop') s.knifeLevel = 2;
       this.emit('unlock', { key, ...u });
       this.checkAchievements();
       return true;
@@ -405,7 +399,7 @@
     }
     hire(id) {
       const h = HELPER_MAP[id], s = this.state;
-      if (!s.unlocks.hire || !this.stageUsable(h.stage)) return false;
+      if (!this.hireUnlocked() || !this.stageUsable(h.stage)) return false;
       if (s.helpers[id] >= HELPER_MAX_COUNT) return false;
       const c = this.helperHireCost(id);
       if (s.coins < c) return false;
@@ -425,10 +419,12 @@
     }
     buyShop() {
       const s = this.state, n = this.nextTier;
-      if (!n || s.coins < n.cost) return false;
+      const cost = this.shopCost();
+      if (!n || s.coins < cost) return false;
       const from = this.tier;
-      s.coins -= n.cost; s.shopTier += 1;
+      s.coins -= cost; s.shopTier += 1;
       this.emit('shop', { from, to: n, tier: s.shopTier });
+      if (s.shopTier === 1) this.emit('hireOpen'); // 有了自己的店，才招得到人
       this.checkAchievements();
       return true;
     }
@@ -436,6 +432,7 @@
     /* --- 广告 --- */
     adAvailable() {
       const s = this.state;
+      if (this.mode.noAd) return false; // 抖音流量版：零广告干扰
       if (s.ad.date !== todayStr(new Date(this.now()))) { s.ad.date = todayStr(new Date(this.now())); s.ad.used = 0; }
       if (s.playSec < AD.firstGateSec || s.playSec < AD.unlockAfterSec) return false;
       if (s.ad.used >= AD.dailyCap) return false;
@@ -463,7 +460,7 @@
         const c = Math.max(4, this.unitPrice('peel') * 6) * mul;
         this.addCoins(c); msg = '+' + fmt(c) + ' 币' + (light.rare ? ' 暴击 x5!' : '');
       } else if (light.type === 'veg') {
-        const n = 3 * mul; s.stock.peel += n; s.stats.peeled += n; msg = '+' + n + ' 削好土豆' + (light.rare ? ' 暴击 x5!' : '');
+        const n = 3 * mul; s.stock.peel = Math.min(30, s.stock.peel + n); s.stats.peeled += n; msg = '+' + n + ' 削好土豆' + (light.rare ? ' 暴击 x5!' : '');
       } else {
         const n = 1 * mul;
         for (let i = 0; i < n; i++) if (s.stock.cook > 0) { s.stock.cook -= 1; this.addCoins(this.unitPrice('serve')); s.stats.served += 1; }

@@ -6,14 +6,15 @@ function makeStorage() { const m = {}; return { getItem: k => m[k] || null, setI
 function simulate(minutes, opts = {}) {
   let t = 0;
   const st = makeStorage();
-  const g = new C.GameCore({ storage: st, now: () => 1700000000000 + t * 1000 });
+  const g = new C.GameCore({ storage: st, now: () => 1700000000000 + t * 1000,
+    pace: opts.pace || 1, noAd: !!opts.noAd });
   const dt = 0.25;
   const log = {}, unlockAt = {}, shopAt = {};
   let firstHire = null, firstAd = null;
 
-  // 活跃玩家：每秒约 260px 滑动距离，优先最高价值工位；每 2 秒卖一次库存
+  // 活跃玩家：每秒约 260px 滑动距离，优先最高价值工位；工钱在产出时当场结算
   const SWIPE_PER_SEC = opts.swipe || 260;
-  let sellAcc = 0, buyAcc = 0;
+  let buyAcc = 0;
 
   while (t < minutes * 60) {
     t += dt;
@@ -32,20 +33,17 @@ function simulate(minutes, opts = {}) {
       g.manualWork(best, SWIPE_PER_SEC * dt);
     }
 
-    sellAcc += dt;
-    if (sellAcc >= 2) { sellAcc = 0; g.sellAll(); }
-
     buyAcc += dt;
     if (buyAcc >= 1) {
       buyAcc = 0;
       // 线性解锁优先
       const nu = g.nextUnlock();
-      if (nu && g.state.coins >= C.UNLOCK[nu].cost) { g.buyUnlock(nu); unlockAt[nu] = Math.round(t); continue; }
-      // 买店
+      if (nu && g.state.coins >= g.unlockCost(nu)) { g.buyUnlock(nu); unlockAt[nu] = Math.round(t); continue; }
+      // 买店（自己的店 → 才开放招人）
       const nt = g.nextTier;
-      if (nt && g.state.coins >= nt.cost * 1.15) { g.buyShop(); shopAt[g.state.shopTier] = Math.round(t); continue; }
+      if (nt && g.state.coins >= g.shopCost() * 1.15) { g.buyShop(); shopAt[g.state.shopTier] = Math.round(t); continue; }
       // 招人/升级：按回本秒数贪心
-      if (g.state.unlocks.hire) {
+      if (g.hireUnlocked()) {
         let bestBuy = null, bestPb = Infinity;
         for (const h of C.HELPERS) {
           if (!g.stageUsable(h.stage)) continue;
@@ -81,7 +79,8 @@ function simulate(minutes, opts = {}) {
   } };
 }
 
-const r = simulate(Number(process.argv[2] || 240));
+const fast = process.argv[3] === 'fast';
+const r = simulate(Number(process.argv[2] || 240), { pace: fast ? 0.55 : 1, noAd: fast });
 console.log('=== 解锁时间点（秒）===');
 for (const k of C.CHAIN) console.log('  ' + C.UNLOCK[k].name.padEnd(12), (r.unlockAt[k] || '—') + 's', r.unlockAt[k] ? '≈' + (r.unlockAt[k] / 60).toFixed(1) + 'min' : '');
 console.log('  首招', r.firstHire + 's');

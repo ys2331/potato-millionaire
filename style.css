@@ -36,19 +36,13 @@ body{background:radial-gradient(120% 90% at 50% 0%,#FFF1F5 0%,#F6D8E3 55%,#EFC6D
 .coinpill .num{font-size:44px;font-weight:800;letter-spacing:-1px;font-variant-numeric:tabular-nums;line-height:1}
 .coinpill .unit{font-size:22px;color:var(--ink2);font-weight:700;margin-left:4px}
 #pipeline{height:104px;border-radius:30px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;gap:2px}
-.chip{height:84px;min-width:124px;border-radius:22px;border:none;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;cursor:pointer;font-family:var(--font);color:var(--ink);position:relative;padding:0 4px}
+.chip{height:84px;min-width:124px;border-radius:22px;border:none;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;cursor:default;font-family:var(--font);color:var(--ink);position:relative;padding:0 4px}
 .chip img{width:52px;height:52px;object-fit:contain;pointer-events:none;filter:drop-shadow(0 3px 4px rgba(94,45,66,.16))}
 .chip b{font-size:27px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1;margin-top:-2px}
 .chip small{font-size:17px;color:var(--ink2);font-weight:700;line-height:1.1}
 .chip .badge{position:absolute;top:2px;right:6px;background:var(--pink);color:#fff;font-size:16px;font-weight:800;border-radius:999px;padding:1px 7px;display:none}
 .chip.has .badge{display:none}
-.chip:active{transform:scale(.9)}
-.chip.flash{animation:chipflash .45s ease}
-@keyframes chipflash{0%,100%{background:transparent}30%{background:rgba(255,194,74,.55)}}
 .arrowx{font-size:24px;color:#C9A9B6;font-weight:800}
-.chip.sell{background:linear-gradient(180deg,#FFD873,#F7B02C);box-shadow:0 6px 16px rgba(233,161,30,.36),inset 0 2px 0 rgba(255,255,255,.6);min-width:136px;height:84px}
-.chip.sell b{font-size:25px;color:#633B0C}
-.chip.sell img{width:50px;height:50px}
 #titlebar{height:60px;border-radius:22px;display:flex;align-items:center;gap:14px;padding:0 20px}
 #goalTitle{font-size:24px;font-weight:800;white-space:nowrap;letter-spacing:.5px}
 .pbar{flex:1;height:12px;border-radius:999px;background:rgba(120,80,95,.16);overflow:hidden}

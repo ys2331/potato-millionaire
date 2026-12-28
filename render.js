@@ -258,22 +258,27 @@
     ctx.restore();
   }
 
-  /** 工位有人干活：身体呼吸 + 工具挥动 + 数量徽标（最多 3-4 个，不堆叠不挡屏） */
+  /** 招人之后这个人才真的动起来：暗着的空位 → 呼吸挥工具、动作图交替、额外帮工与徽标 */
   function drawWorker(core, st, t) {
     const s = ST[st];
     const hid = { peel: 'peeler', chop: 'chopper', cook: 'chef' }[st];
     const count = core.state.helpers[hid] || 0;
+    const working = count > 0;
     const baseArt = CHAR_ART[st], actArt = CHAR_ACT[st];
-    const busy = knife.stage === st && knife.down;
-    const breathe = 1 + Math.sin(t * 2.1 + (st === 'peel' ? 0 : st === 'chop' ? 1.4 : 2.8)) * .018;
-    const art = busy && actArt !== baseArt ? actArt : baseArt;
-    // 主角：玩家化身 / 第一位帮工，永远在工位
-    sprB(art, s.char.x, s.char.by, s.char.h * breathe, { shadow: 'rgba(80,40,55,.22)', shadowBlur: 10 });
+    const phase = st === 'peel' ? 0 : st === 'chop' ? 1.4 : 2.8;
+    const playerBusy = knife.stage === st && knife.down;
+    const breathe = working ? 1 + Math.sin(t * 2.1 + phase) * .035 : 1;
+    const swing = working && Math.sin(t * 3.2 + phase) > 0;
+    const art = (playerBusy || swing) && actArt !== baseArt ? actArt : baseArt;
+    // 未招人：淡淡的空位剪影；招人后：鲜亮地动起来
+    sprB(art, s.char.x, s.char.by, s.char.h * breathe,
+      { a: working ? 1 : .55, shadow: working ? 'rgba(80,40,55,.22)' : 'transparent', shadowBlur: 10 });
+    if (!working) return;
     // 额外帮工：错开站位，最多 3 个 + 数量徽标
-    const extra = Math.min(3, Math.max(0, count - 1));
+    const extra = Math.min(3, count - 1);
     for (let i = 0; i < extra; i++) {
       const ex = clamp(s.char.x - 92 - i * 76, 60, 640), ey = s.char.by - 18 - (i % 2) * 16;
-      const b2 = 1 + Math.sin(t * 2.3 + i * 1.7) * .02;
+      const b2 = 1 + Math.sin(t * 2.3 + i * 1.7) * .035;
       sprB(art, ex, ey, s.char.h * .68 * b2, { a: .96 });
     }
     if (count > 4) {
@@ -281,11 +286,10 @@
       rr(bx - 34, s.char.by - s.char.h * .68 - 46, 68, 40, 20, 'rgba(255,107,157,.92)', '#fff', 2);
       text('×' + count, bx, s.char.by - s.char.h * .68 - 26, 22, '#fff', 'center', 900);
     }
-    if (busy) {
-      const tl = st === 'peel' ? 'tool-peeler' : st === 'chop' ? 'knife-chef' : 'spatula';
-      const sw = Math.sin(t * 14) * .3;
-      spr(tl, s.char.x - 62, s.char.by - s.char.h * .55, 74, { rot: -.5 + sw, a: .95 });
-    }
+    // 工具由帮工自己挥（不再依赖玩家的手指）
+    const tl = st === 'peel' ? 'tool-peeler' : st === 'chop' ? 'knife-chef' : 'spatula';
+    const sw = Math.sin(t * 6 + phase) * .42;
+    spr(tl, s.char.x - 62, s.char.by - s.char.h * .55, 74, { rot: -.5 + sw, a: .95 });
   }
 
   /* ---------- 前台 ---------- */
@@ -307,7 +311,7 @@
     spr('dish-stirfry', FRONT.dishX, FRONT.dishY, 132, { shadow: 'rgba(80,40,55,.25)', shadowBlur: 12 });
     const p = core.workPct('serve');
     if (!core.stageUsable('serve')) {
-      drawLock(360, 900, '上菜收银', '升级解锁 · 550 币');
+      drawLock(360, 900, '上菜收银', '升级解锁 · ' + fmt(core.unlockCost('serve')) + ' 币');
     } else {
       rr(FRONT.dishX - 84, FRONT.dishY + 68, 168, 12, 6, 'rgba(255,255,255,.45)');
       rr(FRONT.dishX - 84, FRONT.dishY + 68, 168 * p, 12, 6, '#FFC24A');
@@ -355,8 +359,14 @@
     bindCore() {
       const c = this.core;
       c.on('produce', e => this.onProduce(e));
-      c.on('sell', e => { A.sfx('sell'); float('+' + fmt(e.total), 360, 560, 'sell', '#FFE07A');
-        burst('coin', 360, 600, Math.min(8, 3 + Math.floor(e.count / 3)), { h: 40, life: .9 }); });
+      // 打工人：每完成一道工序，老板当场结工钱，金币飘在工位上方
+      c.on('earn', e => {
+        if (e.source !== 'manual') return;
+        const s = ST[e.stage] || ST.peel;
+        A.sfx('coin');
+        float('+' + fmt(e.amount) + ' 币', s.cx, s.cy - 178, 'earn', '#FFE07A');
+        burst('coin', s.cx, s.cy - 70, 3, { h: 32, life: .8 });
+      });
       c.on('unlock', e => { A.sfx('unlock'); this.celebrateConfetti(); });
       c.on('shop', () => { A.sfx('shop'); this.celebrateConfetti(); });
       c.on('collect', e => { A.sfx(e.light.rare ? 'rare' : 'coin'); float(e.msg, e.light.x, e.light.y - 40, 'light', '#FFF0B0');
@@ -493,9 +503,9 @@
       const c = this.core;
       bg('bg-kitchen');
       // 未解锁工位显示锁定剪影 + 解锁条件，别让玩家猜锅去哪了
-      if (!c.stageUsable('cook')) drawLock(ST.cook.cx, ST.cook.cy - 10, '炒菜工位', '菜刀+炒锅 · 500 币');
+      if (!c.stageUsable('cook')) drawLock(ST.cook.cx, ST.cook.cy - 10, '炒菜工位', '炒锅上灶 · ' + fmt(c.unlockCost('cook')) + ' 币');
       else drawCook(c, this.t);
-      if (!c.stageUsable('chop')) drawLock(ST.chop.cx, ST.chop.cy, '切菜工位', '水果刀 · 200 币');
+      if (!c.stageUsable('chop')) drawLock(ST.chop.cx, ST.chop.cy, '切菜工位', '菜刀+砧板 · ' + fmt(c.unlockCost('chop')) + ' 币');
       else drawChop(c, this.t);
       drawPeel(c, this.t);
       // 工位有人干活（未解锁不出现）

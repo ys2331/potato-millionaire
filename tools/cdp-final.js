@@ -28,18 +28,22 @@ async function main() {
     return {peeled:__core.state.stats.peeled,stock:__core.state.stock.peel,knife:__core.state.knifeLevel};})()`));
   await wait(500); await shot('final-peel');
 
-  console.log('3 卖钱（开局无缓冲）', await ev(`(()=>{const b=__core.state.coins;document.getElementById('sellAll').click();
-    return {before:Math.round(b),after:Math.round(__core.state.coins),stock:__core.state.stock.peel};})()`));
+  console.log('3 削一个当场结工钱', await ev(`({coins:Math.round(__core.state.coins),
+    lifetime:Math.round(__core.state.lifetime),stock:__core.state.stock.peel,
+    sellBtn:!!document.getElementById('sellAll')})`));
 
   console.log('4 引导推进', await ev(`(()=>{return {txt:document.getElementById('tutText').textContent,on:document.getElementById('tutorial').classList.contains('on')};})()`));
 
   // 沙盒解锁链 → 招人抽屉
-  console.log('5 解锁链+招人抽屉', await ev(`(()=>{__core.addCoins(3000);
-    ['chop','cook','serve','hire'].forEach(k=>__core.buyUnlock(k));
+  console.log('5 解锁链+买店+招人抽屉', await ev(`(()=>{__core.addCoins(30000);
+    ['knife1','chop','cook','serve'].forEach(k=>__core.buyUnlock(k));
+    __core.addCoins(__core.shopCost()); __core.buyShop();
     document.getElementById('btnHire').click();
     const b=document.getElementById('dBody');
-    return {unlocks:__core.state.unlocks,title:document.getElementById('dTitle').textContent,
-      rows:b.querySelectorAll('.row').length,stories:b.innerHTML.includes('小樱'),pb:b.innerHTML.includes('回本约')};})()`));
+    return {unlocks:__core.state.unlocks,tier:__core.state.shopTier,hireOpen:__core.hireUnlocked(),
+      title:document.getElementById('dTitle').textContent,
+      rows:b.querySelectorAll('.row').length,stories:b.innerHTML.includes('小樱'),
+      noPayback:!b.innerHTML.includes('回本约')};})()`));
   await wait(400); await shot('final-hire');
 
   console.log('6 招人+升级', await ev(`(()=>{const r=__core.hire('peeler'),u=__core.upgradeHelper('peeler');

@@ -79,14 +79,14 @@
     $('dailyTag').textContent = core.special.name;
     $('achCount').textContent = core.achievementCount() + ' / ' + C.ACHIEVEMENTS.length;
     const adOk = core.adAvailable();
-    $('btnAd').style.display = adOk || s.playSec > C.AD.unlockAfterSec ? 'flex' : 'none';
+    $('btnAd').style.display = core.mode.noAd ? 'none' : (adOk || s.playSec > C.AD.unlockAfterSec ? 'flex' : 'none');
     $('adLeft').textContent = '剩余 ' + core.adLeft() + ' 次';
     $('btnAd').style.opacity = adOk ? '1' : '.55';
     $('soundState').textContent = A.enabled ? '开' : '关';
     // 可买提示圆点
     const nu = core.nextUnlock();
-    $('btnUpgrade').classList.toggle('alert', !!(nu && s.coins >= C.UNLOCK[nu].cost) || !!(core.nextTier && s.coins >= core.nextTier.cost));
-    $('btnHire').classList.toggle('alert', !!(s.unlocks.hire && C.HELPERS.some(h => core.stageUsable(h.stage) && s.coins >= core.helperHireCost(h.id))));
+    $('btnUpgrade').classList.toggle('alert', !!(nu && s.coins >= core.unlockCost(nu)) || !!(core.nextTier && s.coins >= core.shopCost()));
+    $('btnHire').classList.toggle('alert', !!(core.hireUnlocked() && C.HELPERS.some(h => core.stageUsable(h.stage) && s.coins >= core.helperHireCost(h.id))));
     refreshDrawerButtons();
   }
 
@@ -98,7 +98,7 @@
       const [k, id] = b.dataset.act.split(':');
       if (['unlock', 'up', 'hire', 'hlv'].indexOf(k) < 0) return;
       let cost = Infinity;
-      if (k === 'unlock') cost = C.UNLOCK[id] ? C.UNLOCK[id].cost : Infinity;
+      if (k === 'unlock') cost = core.unlockCost(id);
       else if (k === 'up') cost = core.upgradeCost(id);
       else if (k === 'hire') cost = core.helperHireCost(id);
       else if (k === 'hlv') cost = core.helperUpgradeCost(id);
@@ -130,28 +130,26 @@
   }
   function icoPath(n) { return R.FILES[n] || ('assets/sprites/' + n + '.png'); }
   function btn(label, act, dis) { return '<button class="btn press" data-act="' + act + '"' + (dis ? ' disabled' : '') + '>' + label + '</button>'; }
-  function pb(p) { return isFinite(p) && p > 0 ? '回本约 ' + Math.round(p) + ' 秒' : '回本较慢'; }
-
   function renderDrawer() {
     const s = core.state, body = $('dBody'); body.scrollTop = body.scrollTop || 0;
     let h = '';
     if (drawerType === 'upgrade') {
       const nu = core.nextUnlock();
       if (nu) {
-        const u = C.UNLOCK[nu];
+        const u = C.UNLOCK[nu], c = core.unlockCost(nu);
         h += '<div class="hero"><div class="ht">下 一 步</div><div class="hn">' + u.name + '</div>' +
-          '<div class="hd">' + u.desc + '<br>' + fmt(u.cost) + ' 币解锁 · 当前 ' + fmt(s.coins) + ' 币</div>' +
-          btn('解锁 · ' + fmt(u.cost) + ' 币', 'unlock:' + nu, s.coins < u.cost) + '</div>';
+          '<div class="hd">' + u.desc + '<br>' + fmt(c) + ' 币 · 当前 ' + fmt(s.coins) + ' 币</div>' +
+          btn('解锁 · ' + fmt(c) + ' 币', 'unlock:' + nu, s.coins < c) + '</div>';
       } else {
         const nt = core.nextTier;
         h += '<div class="hero"><div class="ht">下 一 步</div><div class="hn">' + (nt ? nt.name : '土豆帝国') + '</div>' +
-          '<div class="hd">' + (nt ? nt.text + '<br>' + fmt(nt.cost) + ' 币 · 经营页可买' : '称号梯子已到顶') + '</div></div>';
+          '<div class="hd">' + (nt ? nt.text + '<br>' + fmt(core.shopCost()) + ' 币 · 经营页可买' : '称号梯子已到顶') + '</div></div>';
       }
       h += '<div class="sec">刀 具</div>';
       C.KNIVES.forEach((k, i) => {
-        const got = s.knifeLevel >= i;
+        const got = s.knifeLevel >= i, key = ['', 'knife1', 'chop'][i];
         h += row(i === 0 ? 'tool-peeler' : i === 1 ? 'knife-fruit' : 'knife-chef', k.name,
-          got ? '范围 x' + k.rangeMul.toFixed(2) + ' → 速度 x' + k.speedMul.toFixed(2) : '需 ' + fmt(C.UNLOCK[['', 'chop', 'cook'][i]].cost) + ' 币',
+          got ? '范围 x' + k.rangeMul.toFixed(2) + ' → 速度 x' + k.speedMul.toFixed(2) : '需 ' + fmt(core.unlockCost(key)) + ' 币',
           '<div style="height:72px;display:flex;align-items:center;justify-content:center;font-size:23px;font-weight:800;color:' + (got ? '#4FC08D' : '#B99BA8') + '">' + (got ? '已拥有' : '未解锁') + '</div>');
       });
       h += '<div class="sec">工 位 升 级</div>';
@@ -162,13 +160,14 @@
         if (u.kind === 'speed') desc = '手速 x' + (1 + u.pct * lv).toFixed(2) + ' <em>→ x' + (1 + u.pct * (lv + 1)).toFixed(2) + '</em> · Lv' + lv;
         else if (u.kind === 'price') desc = '售价 x' + (1 + u.pct * lv).toFixed(2) + ' <em>→ x' + (1 + u.pct * (lv + 1)).toFixed(2) + '</em> · Lv' + lv;
         else desc = '排队 ' + core.queueCount + ' <em>→ ' + (core.queueCount + 1) + ' 人</em> · Lv' + lv;
-        h += row('ui-upgrade', u.name, desc, btn(fmt(cost) + ' 币', 'up:' + u.id, s.coins < cost), pb(cost / Math.max(.4, core.revenueRate() * u.pct * .5 + 1)));
+        h += row('ui-upgrade', u.name, desc, btn(fmt(cost) + ' 币', 'up:' + u.id, s.coins < cost));
       }
     } else if (drawerType === 'hire') {
-      if (!s.unlocks.hire) {
-        h += '<div class="hero"><div class="ht">还 没 解 锁</div><div class="hn">招人</div>' +
-          '<div class="hd">先升级到「招人」· 350 币<br>当前 ' + fmt(s.coins) + ' 币</div>' +
-          btn('去升级', 'goUpgrade', false) + '</div>';
+      if (!core.hireUnlocked()) {
+        const nt = core.nextTier;
+        h += '<div class="hero"><div class="ht">还 没 有 自 己 的 店</div><div class="hn">招人</div>' +
+          '<div class="hd">先买下「' + (nt ? nt.name : '樱花小饭馆') + '」· ' + fmt(core.shopCost()) + ' 币<br>有了自己的店，才招得到人</div>' +
+          btn('去经营', 'goManage', false) + '</div>';
       } else {
         h += '<div class="hero"><div class="ht">真 人 帮 工</div><div class="hn">' +
           C.HELPERS.reduce((a, x) => a + s.helpers[x.id], 0) + ' 位在岗</div>' +
@@ -180,12 +179,10 @@
           const rate = core.helperRate(hh.id).toFixed(2);
           const rateNext = (C.HELPER_MAP[hh.id].rate * core.helperEff(n + 1) * (1 + .15 * lv)).toFixed(2);
           h += row(hh.art, hh.name, '×' + n + ' · Lv' + lv + ' · <em>' + rate + '→' + rateNext + '/秒</em>',
-            btn('招 ' + fmt(hc), 'hire:' + hh.id, s.coins < hc || n >= C.HELPER_MAX_COUNT),
-            pb(core.hirePayback(hh.id)));
+            btn('招 ' + fmt(hc), 'hire:' + hh.id, s.coins < hc || n >= C.HELPER_MAX_COUNT));
           h += row('ui-star', hh.name + ' · 升级', 'Lv' + lv + '→Lv' + (lv + 1) + ' · <em>' + rate + '→' +
             (C.HELPER_MAP[hh.id].rate * core.helperEff(n) * (1 + .15 * (lv + 1))).toFixed(2) + '/秒</em>',
-            btn('升 ' + fmt(uc), 'hlv:' + hh.id, s.coins < uc || n <= 0 || lv >= C.HELPER_MAX_LEVEL),
-            pb(core.upgradeHelperPayback(hh.id)));
+            btn('升 ' + fmt(uc), 'hlv:' + hh.id, s.coins < uc || n <= 0 || lv >= C.HELPER_MAX_LEVEL));
           h += '<div style="margin:-4px 8px 18px;font-size:18px;color:#8A6B78;font-weight:600;line-height:1.5">' + hh.story + '</div>';
         }
       }
@@ -212,14 +209,14 @@
     else if (k === 'up') ok = core.buyUpgrade(id);
     else if (k === 'hire') ok = core.hire(id);
     else if (k === 'hlv') ok = core.upgradeHelper(id);
-    else if (k === 'goUpgrade') { closeDrawer(); setTimeout(() => openDrawer('upgrade'), 260); return; }
+    else if (k === 'goManage') { closeDrawer(); setScene('manage'); return; }
     if (!ok) A.sfx('error');
     renderDrawer(); updateTop();
     if (k === 'unlock' && ok) {
       toast('解锁：' + C.UNLOCK[id].name, true);
-      if (id === 'chop') { rend.active = 'chop'; showGuide(3); }
+      if (id === 'chop') rend.active = 'chop';
       if (id === 'cook') rend.active = 'cook';
-      hint(C.UNLOCK[id].desc);
+      hint(id === 'knife1' ? '刀变大了 · 削一下顶过去两下' : C.UNLOCK[id].desc);
     }
     if (k === 'hire' && ok) toast('新人来上工了', true);
   });
@@ -246,12 +243,12 @@
       (n ? '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px;gap:14px">' +
         '<div style="font-size:21px;font-weight:800;line-height:1.4;flex:1">下一档 ' + n.name + '<br><span style="font-size:18px;color:#7A5C68;font-weight:700">' + n.text + '</span></div>' +
         '<button class="btn gold press" data-shop="1" style="width:210px;height:88px;font-size:24px;border-radius:24px"' +
-        (s.coins < n.cost ? ' disabled' : '') + '>' + fmt(n.cost) + ' 币</button></div>'
+        (s.coins < core.shopCost() ? ' disabled' : '') + '>' + fmt(core.shopCost()) + ' 币</button></div>'
         : '<div style="margin-top:14px;font-size:22px;font-weight:800;color:#E84C82">已是顶档 · 土豆帝国</div>');
     if (html !== lastInfoHtml) { infoCard.innerHTML = html; lastInfoHtml = html; }
     else {
       const b = infoCard.querySelector('[data-shop]');
-      if (b) b.disabled = !n || s.coins < n.cost;
+      if (b) b.disabled = !n || s.coins < core.shopCost();
     }
   }
   function doBuyShop() {
@@ -279,21 +276,20 @@
   /* ---------- 新手引导 ---------- */
   const GUIDE = [
     { rect: () => { const s = R.ST.peel; return { x: s.cx - 118, y: s.cy - 132, w: 236, h: 264 }; },
-      text: '按住土豆，来回滑动削皮', sub: '刀会跟着手指走，皮会一点点掉下来',
+      text: '按住土豆，来回滑动削皮', sub: '你是后厨打工的，刀会跟着手指走',
       check: () => core.state.stats.peeled >= 1 },
-    { rect: () => rectOf($('sellAll')), text: '点「卖钱」把削好的土豆换成金币', sub: '顶部这一栏会一直在这儿，别忘了常点',
-      check: () => core.state.lifetime >= 4 },
-    { rect: () => rectOf($('btnUpgrade')), text: '攒够 200 币，买水果刀', sub: '解锁切菜工位，刀也会变大',
-      check: () => core.state.unlocks.chop },
-    { rect: () => { const s = R.ST.chop; return { x: s.cx - 110, y: s.cy - 90, w: 220, h: 180 }; },
-      text: '切菜也在砧板上滑，刀起刀落', sub: '削好 → 切好 → 菜 → 上菜，越往后越值钱',
-      check: () => core.state.stats.chopped >= 1 },
+    { rect: () => rectOf(document.querySelector('.coinpill')), text: '削好一颗，老板就发一次工钱',
+      sub: '计件的，不用自己卖货 · 上面是今天的备料', check: () => core.state.lifetime >= 4 },
+    { rect: () => rectOf($('btnUpgrade')), text: '先攒钱买下水果刀',
+      sub: '刀变大 · 削皮范围 x1.25 · 手速 x1.15', check: () => core.state.knifeLevel >= 1 },
+    { rect: () => rectOf($('btnUpgrade')), text: '菜刀还远，慢慢攒',
+      sub: '升级削皮范围 / 手速，工钱会越来越高', check: () => core.state.stats.peeled >= 20 },
   ];
   function showGuide(i) {
     if (core.state.tutorialDone) return;
     guideIdx = i; tutorialActive = true;
     // 引导指向的入口必须真实存在且可见：工位步强制回后厨，并收起抽屉
-    if (i === 0 || i === 3) setScene('kitchen');
+    if (i === 0) setScene('kitchen');
     $('tutorial').classList.add('on'); updateGuide();
   }
   function updateGuide() {
@@ -332,8 +328,8 @@
     core.on('unlock', e => {
       toast('解锁 · ' + e.name, true);
       rend.celebrateConfetti();
-      if (e.key === 'hire') hint('可以招真人帮工了');
     });
+    core.on('hireOpen', () => { toast('自己的店开张了 · 可以招人上工了', true); hint('去招人，让工位上的人动起来'); });
     core.on('hire', e => {
       toast(e.name + ' 来上工了 · ' + e.story.split(' · ')[0], true);
       R.burst('heart', R.ST[C.HELPER_MAP[e.id].stage] ? R.ST[C.HELPER_MAP[e.id].stage].cx : 360, 900, 5, { h: 32, life: 1 });
@@ -379,7 +375,7 @@
 
   /* ---------- 广告 ---------- */
   function openAd() {
-    if (!core.adAvailable()) { toast(core.state.playSec < C.AD.unlockAfterSec ? '开局 15 分钟后才开放广告' : '广告冷却中 / 今日次数用完'); A.sfx('error'); return; }
+    if (!core.adAvailable()) { toast(core.state.playSec < C.AD.unlockAfterSec ? '开局 10 分钟后才开放广告' : '广告冷却中 / 今日次数用完'); A.sfx('error'); return; }
     const card = modal('<div class="ht" style="font-size:22px;font-weight:800;color:#E84C82;letter-spacing:3px">激 励 视 频</div>' +
       '<h2>选一个增益，再看视频</h2>' +
       '<p>首 60 秒无广告 · 每日 10 次 · 增益 120 秒<br>今日剩余 ' + core.adLeft() + ' 次</p>' +
@@ -427,7 +423,7 @@
   function openSettings() {
     const card = modal('<h2>设 置</h2>' +
       '<div class="brk"><div><span>存档</span><b>校验和信封 + 主备双轮转</b></div>' +
-      '<div><span>广告</span><b>零内购 · 只做激励视频</b></div>' +
+      '<div><span>广告</span><b>' + (core.mode.noAd ? '流量版 · 无广告' : '零内购 · 只做激励视频') + '</b></div>' +
       '<div><span>美术</span><b>AI 生成 · 保留标识</b></div></div>' +
       '<button class="btn ghost press" data-s="export">复制导出码</button>' +
       '<button class="btn ghost press" data-s="import">粘贴导入存档</button>' +
@@ -451,20 +447,20 @@
 
   /* ---------- 导演模式（验收沙盒） ---------- */
   const DIR = [
-    ['解锁切菜', () => { core.state.coins += 200; core.buyUnlock('chop'); rend.active = 'chop'; }, 's'],
-    ['解锁炒菜', () => { core.state.unlocks.chop = true; core.state.knifeLevel = 1; core.state.coins += 500; core.buyUnlock('cook'); }, 's'],
-    ['解锁上菜', () => { core.state.unlocks.chop = core.state.unlocks.cook = true; core.state.knifeLevel = 2; core.state.coins += 550; core.buyUnlock('serve'); }, 's'],
-    ['解锁招人', () => { core.state.unlocks.chop = core.state.unlocks.cook = core.state.unlocks.serve = true; core.state.knifeLevel = 2; core.state.coins += 350; core.buyUnlock('hire'); }, 's'],
+    ['水果刀', () => { core.state.coins += core.unlockCost('knife1'); core.buyUnlock('knife1'); }, 's'],
+    ['菜刀+砧板', () => { core.state.unlocks.knife1 = true; core.state.knifeLevel = 1; core.state.coins += core.unlockCost('chop'); core.buyUnlock('chop'); rend.active = 'chop'; }, 's'],
+    ['炒锅上灶', () => { core.state.unlocks.knife1 = core.state.unlocks.chop = true; core.state.knifeLevel = 2; core.state.coins += core.unlockCost('cook'); core.buyUnlock('cook'); }, 's'],
+    ['上菜收银', () => { core.state.unlocks.knife1 = core.state.unlocks.chop = core.state.unlocks.cook = true; core.state.knifeLevel = 2; core.state.coins += core.unlockCost('serve'); core.buyUnlock('serve'); }, 's'],
     ['+1 万币', () => { core.addCoins(10000); }, 's'],
     ['+1000 万币', () => { core.addCoins(10000000); }, 's'],
-    ['小饭馆', () => { core.state.shopTier = 0; core.state.coins += 2500; core.buyShop(); }, 's'],
-    ['小餐厅', () => { core.state.shopTier = 1; core.state.coins += 120000; core.buyShop(); }, 's'],
-    ['大酒店', () => { core.state.shopTier = 2; core.state.coins += 1200000; core.buyShop(); }, 's'],
-    ['餐饮帝国', () => { core.state.shopTier = 3; core.state.coins += 15000000; core.buyShop(); }, 's'],
-    ['招满帮工', () => { core.state.unlocks.hire = true; core.state.coins += 50000; C.HELPERS.forEach(h => { core.state.helpers[h.id] = 4; core.state.helperLevels[h.id] = 3; }); }, 's'],
+    ['买下饭店', () => { core.state.shopTier = 0; core.state.coins += core.shopCost(); core.buyShop(); }, 's'],
+    ['小餐厅', () => { core.state.shopTier = 1; core.state.coins += core.shopCost(); core.buyShop(); }, 's'],
+    ['大酒店', () => { core.state.shopTier = 2; core.state.coins += core.shopCost(); core.buyShop(); }, 's'],
+    ['餐饮帝国', () => { core.state.shopTier = 3; core.state.coins += core.shopCost(); core.buyShop(); }, 's'],
+    ['招满帮工', () => { core.state.shopTier = Math.max(1, core.state.shopTier); core.state.unlocks.knife1 = core.state.unlocks.chop = core.state.unlocks.cook = core.state.unlocks.serve = true; core.state.knifeLevel = 2; core.state.coins += 50000; C.HELPERS.forEach(h => { core.state.helpers[h.id] = 4; core.state.helperLevels[h.id] = 3; }); }, 's'],
     ['触发光点', () => { R.addLight(core.makeLight()); }, ''],
     ['稀有光点', () => { R.addLight({ type: 'coin', rare: true, ttl: 25 }); }, ''],
-    ['广告弹窗', () => { core.state.playSec = 9999; core.state.ad.lastWatch = -1e12; openAd(); }, ''],
+    ['广告弹窗', () => { core.mode.noAd = false; core.state.playSec = 9999; core.state.ad.lastWatch = -1e12; openAd(); }, ''],
     ['离线结算', () => { core.offlineReport = { seconds: 5400, capped: false, amount: 12800, rows: C.HELPERS.slice(0, 2).map(h => ({ name: h.name, count: 2, amount: 6400 })), special: core.special.name, double: true }; showOffline(); }, ''],
     ['隐藏菜单', () => { core.state.hiddenMenu = true; core.state.stats.hiddenClues = 3; toast('隐藏菜单已解锁', true); }, ''],
     ['结局', () => { core.state.ended = false; showEnding(); }, ''],
@@ -499,12 +495,7 @@
   $('btnSound').addEventListener('click', () => { A.setEnabled(!A.enabled); A.sfx('tick'); updateTop(); });
   $('dClose').addEventListener('click', closeDrawer);
   $('drawerMask').addEventListener('click', closeDrawer);
-  $('sellAll').addEventListener('click', () => { const t = core.sellAll(); if (!t) { A.sfx('error'); toast('库存要留一点给下一道工序'); } else A.sfx('tick'); });
-  document.querySelectorAll('.chip[data-stage]').forEach(b => b.addEventListener('click', () => {
-    const t = core.sell(b.dataset.stage);
-    if (!t) { A.sfx('error'); toast(C.STAGE_MAP[b.dataset.stage].name + '库存要留缓冲'); }
-    else { A.sfx('tick'); b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 450); }
-  }));
+  $('pipeline').addEventListener('click', () => hint('老板当场结工钱 · 这栏只是今天的备料'));
   $('modalRoot').addEventListener('click', e => {
     if (e.target.dataset && e.target.dataset.m === 'close') closeModal();
     else if (e.target.classList && e.target.classList.contains('modal')) closeModal();
@@ -529,7 +520,11 @@
 
   /* ---------- Bootstrap ---------- */
   function boot() {
-    core = new C.GameCore({ storage: window.localStorage });
+    const q0 = new URLSearchParams(location.search);
+    // ?fast=1 抖音流量版：零广告 + 解锁成本打五五折，几分钟能看到开店招人
+    core = new C.GameCore({ storage: window.localStorage,
+      noAd: q0.get('noad') === '1' || q0.get('fast') === '1',
+      pace: q0.get('fast') === '1' ? 0.55 : 1 });
     if (new URLSearchParams(location.search).get('fresh') === '1') core.reset(); // 验收用干净开局
     core._tossT = 0;
     rend = new R.Renderer($('scene'), core);

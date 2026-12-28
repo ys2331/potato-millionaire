@@ -42,8 +42,8 @@ async function main() {
   console.log('  after 400ms:', await ev(`document.getElementById('dBody').scrollTop`));
 
   console.log('=== 买水果刀（沙盒给币）===');
-  console.log(await ev(`(()=>{__core.addCoins(250);document.querySelector('[data-act="unlock:chop"]').click();
-    return {chop:__core.state.unlocks.chop,knife:__core.state.knifeLevel,active:__rend.active};})()`));
+  console.log(await ev(`(()=>{__core.addCoins(250);document.querySelector('[data-act="unlock:knife1"]').click();
+    return {knife1:__core.state.unlocks.knife1,knife:__core.state.knifeLevel,next:__core.nextUnlock()};})()`));
   await wait(400); await shot('v2-chop');
 
   console.log('=== 前台 ===');

@@ -27,7 +27,7 @@ async function main() {
   console.log(await ev(`(()=>{
     const q=s=>{const e=document.querySelector(s);if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)}};
     return {vw:innerWidth,vh:innerHeight,dpr:devicePixelRatio,stage:q('#stage'),topbar:q('#topbar'),
-      coinpill:q('.coinpill'),pipeline:q('#pipeline'),sell:q('#sellAll'),titlebar:q('#titlebar'),
+      coinpill:q('.coinpill'),pipeline:q('#pipeline'),titlebar:q('#titlebar'),
       rep:q('#repTag'),dock:q('#actionDock'),tabs:q('#tabs'),
       transform:getComputedStyle(document.querySelector('#stage')).transform,
       errors:window.__errs||[]};})()`));
@@ -49,10 +49,9 @@ async function main() {
   let shot = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync('C:/Users/71918/WorkBuddy/2026-12-28-18-15-42/shot-play.png', Buffer.from(shot.result.data, 'base64'));
 
-  console.log('=== 交互：卖钱 + 切经营页 ===');
-  console.log(await ev(`(()=>{ document.getElementById('sellAll').click();
-    const before=__core.state.coins; document.querySelector('.tab[data-scene=manage]').click();
-    return {coins:Math.round(before),scene:__rend.scene,lifetime:Math.round(__core.state.lifetime)};})()`));
+  console.log('=== 交互：工钱已当场结算 + 切经营页 ===');
+  console.log(await ev(`(()=>{ document.querySelector('.tab[data-scene=manage]').click();
+    return {coins:Math.round(__core.state.coins),scene:__rend.scene,lifetime:Math.round(__core.state.lifetime)};})()`));
   await new Promise(r => setTimeout(r, 700));
   shot = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync('C:/Users/71918/WorkBuddy/2026-12-28-18-15-42/shot-manage.png', Buffer.from(shot.result.data, 'base64'));
