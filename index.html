@@ -27,15 +27,22 @@
     </header>
 
     <div id="hudLeft">
-      <button class="hudmore glass press" id="hudMore" aria-label="更多功能"><img src="assets/sprites/ui-settings.png" alt=""><i id="hudBadge"></i></button>
+      <button class="hudmore glass press" id="hudMore" aria-label="更多功能"><img src="assets/sprites/ui-settings.png" alt=""></button>
       <div id="hudMenu">
-        <button class="hudbtn glass press" id="btnAd" style="display:none"><img src="assets/sprites/ui-play-ad.png" alt=""><span>看广告<small id="adLeft">剩余 10 次</small></span></button>
         <button class="hudbtn glass press" id="btnAch"><img src="assets/sprites/ui-trophy.png" alt=""><span>成就<small id="achCount">0 / 19</small></span></button>
         <button class="hudbtn glass press" id="btnSound"><img src="assets/sprites/ui-heart.png" alt=""><span>音效<small id="soundState">开</small></span></button>
         <button class="hudbtn glass press" id="btnSet"><img src="assets/sprites/ui-settings.png" alt=""><span>设置<small>存档 / 推荐</small></span></button>
       </div>
     </div>
-    <div id="dailyTag" class="glass"></div>
+    <!-- 右侧常驻栏：时令与广告同一栏，角标跟着广告走 -->
+    <div id="rightRail">
+      <div id="dailyTag" class="glass"></div>
+      <button class="adcard press" id="btnAd" aria-label="看广告领增益">
+        <img src="assets/sprites/ui-play-ad.png" alt="">
+        <span class="atxt"><b>看广告 · 领增益</b><small id="adLeft">剩余 10 次</small></span>
+        <i id="hudBadge"></i>
+      </button>
+    </div>
     <div id="coldTag">店里有点冷清…</div>
     <div id="sceneHint"></div>
 

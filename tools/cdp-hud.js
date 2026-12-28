@@ -14,7 +14,7 @@ const get = p => new Promise(r => http.get({ host: '127.0.0.1', port: 9222, path
   const state = () => ev(`(()=>({menu:document.getElementById('hudMenu').classList.contains('on'),
     moreBox:(()=>{const r=document.getElementById('hudMore').getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height)};})(),
     btnCount:[...document.querySelectorAll('#hudMenu .hudbtn')].filter(b=>getComputedStyle(b).display!=='none').length,
-    badge:document.getElementById('hudBadge').textContent,hint:document.getElementById('hudMore').classList.contains('hint'),
+    badge:document.getElementById('hudBadge').textContent,ready:document.getElementById('btnAd').classList.contains('ready'),
     badgeDisplay:getComputedStyle(document.getElementById('hudBadge')).display,
     badgeBg:getComputedStyle(document.getElementById('hudBadge')).backgroundColor,
     err:(window.__errs||[]).join('|')||'none'}))()`);

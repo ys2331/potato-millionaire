@@ -54,6 +54,7 @@ function simulate(minutes, opts = {}) {
         }
         for (const u of C.UPGRADES) {
           if (u.stage !== 'peel' && !g.stageUsable(u.stage)) continue;
+          if (u.kind === 'stock') continue; // 备料筐是缓冲升级，不进「收益回本」口径
           const c = g.upgradeCost(u.id);
           // 升级按经验回本估算：把升级看作提升手动/售价
           const pb = c / Math.max(0.05, g.revenueRate() * u.pct * 0.5 + 0.5);

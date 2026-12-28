@@ -35,6 +35,11 @@ const get = p => new Promise(r => http.get({ host: '127.0.0.1', port: 9222, path
   console.log('5 买店扩容', await ev(`(()=>{__core.addCoins(__core.shopCost());__core.buyShop();
     return {tier:__core.state.shopTier,peelCap:__core.stockCap('peel'),hireOpen:__core.hireUnlocked()};})()`));
   await wait(400);
-  console.log('6 运行时错误', await ev(`(window.__errs||[]).join('|')||'none'`));
+  // 花钱买「备料筐」：顶栏 /120 应实时变大
+  await ev(`(()=>{__core.addCoins(5000);__core.buyUpgrade('storage');return null;})()`); await wait(300);
+  console.log('6 买备料筐升级', await ev(`({lv:__core.state.upgrades.storage,cap:__core.stockCap('peel'),
+    shown:document.getElementById('cap-peel').textContent})`));
+  await shot('v4-cap-storage');
+  console.log('7 运行时错误', await ev(`(window.__errs||[]).join('|')||'none'`));
   ws.close();
 })();

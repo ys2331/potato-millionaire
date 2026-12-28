@@ -292,30 +292,47 @@
     spr(tl, s.char.x - 62, s.char.by - s.char.h * .55, 74, { rot: -.5 + sw, a: .95 });
   }
 
-  /* ---------- 前台 ---------- */
+  /* ---------- 前台：画面里的人 = 能不能上菜 ---------- */
   const FRONT = {
-    dishX: 300, dishY: 1030,
-    guests: [{ x: 172, by: 1010, art: 'char-customer-girl' }, { x: 470, by: 1010, art: 'char-customer-elder' },
-             { x: 330, by: 1250, art: 'char-customer-eat' }],
+    dishX: 380, dishY: 1030,
+    // 三张桌子避开上菜台、右下动作坞与底部页签，气泡与提示文字互不糊屏
+    seats: [{ x: 160, by: 950, art: 'char-customer-girl' }, { x: 540, by: 950, art: 'char-customer-elder' },
+            { x: 160, by: 1250, art: 'char-customer-eat' }],
   };
+  /** 与 core.guestSeats() 一一对应，拖动命中哪个座位就消费哪个客人 */
+  function frontSeats(core) {
+    return core.guestSeats().map((g, i) => Object.assign({ index: i, wait: 0 }, FRONT.seats[i], g));
+  }
   function drawFront(core, t) {
     bg('bg-dining');
-    // 顾客（口碑低时冷清）
-    const visible = core.state.reputation < 20 ? 1 : 3;
-    for (let i = 0; i < visible; i++) {
-      const g = FRONT.guests[i];
-      const b = 1 + Math.sin(t * 1.8 + i) * .015;
-      sprB(g.art, g.x, g.by, 200 * b, { shadow: 'rgba(80,40,55,.2)', shadowBlur: 8 });
+    const seats = frontSeats(core);
+    for (const g of seats) {
+      const b = 1 + Math.sin(t * 1.8 + g.index) * .015;
+      if (g.here) {
+        sprB(g.art, g.x, g.by, 200 * b, { shadow: 'rgba(80,40,55,.2)', shadowBlur: 8 });
+        // 头顶点单气泡：看见「想吃」，就知道这一桌可以上菜
+        rr(g.x - 52, g.by - 250, 104, 46, 22, 'rgba(255,252,248,.92)', '#fff', 2);
+        text('想吃', g.x, g.by - 227, 21, '#E84C82', 'center', 800);
+      } else {
+        // 空桌：客人正在入座，看得见等待，不会误以为卡住
+        ctx.save(); ctx.setLineDash([10, 10]);
+        rr(g.x - 62, g.by - 196, 124, 150, 26, 'rgba(255,240,246,.36)', 'rgba(232,76,130,.65)', 3);
+        ctx.restore();
+        text('入座中', g.x, g.by - 130, 20, '#fff', 'center', 800, 3);
+      }
     }
-    // 上菜台：托盘 + 菜
+    // 上菜台：托盘 + 菜（一次拖菜就是一份，不再攒进度条）
     spr('dish-stirfry', FRONT.dishX, FRONT.dishY, 132, { shadow: 'rgba(80,40,55,.25)', shadowBlur: 12 });
-    const p = core.workPct('serve');
     if (!core.stageUsable('serve')) {
       drawLock(360, 900, '上菜收银', '升级解锁 · ' + fmt(core.unlockCost('serve')) + ' 币');
     } else {
-      rr(FRONT.dishX - 84, FRONT.dishY + 68, 168, 12, 6, 'rgba(255,255,255,.45)');
-      rr(FRONT.dishX - 84, FRONT.dishY + 68, 168 * p, 12, 6, '#FFC24A');
-      text('拖菜给顾客 / 或滑动上菜', FRONT.dishX, FRONT.dishY + 100, 20, 'rgba(58,36,48,.75)', 'center', 700);
+      text('备菜 ' + core.state.stock.cook + ' 份', FRONT.dishX, FRONT.dishY - 92, 19, '#5A3B48', 'center', 800, 3);
+      const noDish = core.state.stock.cook <= 0, noGuest = !core.guestHere();
+      // 状态只留一行胶囊：为什么不能上菜，一眼看得懂
+      const tip = (noDish ? '菜还没炒好 · 先补上游' : noGuest ? '客人正在入座…' : '拖菜给「想吃」的顾客')
+        + ' · 在座 ' + core.guestHereCount() + '/' + seats.length;
+      rr(FRONT.dishX - 176, FRONT.dishY + 84, 352, 62, 31, 'rgba(255,252,248,.86)', '#fff', 2);
+      text(tip, FRONT.dishX, FRONT.dishY + 115, 19, '#5A3B48', 'center', 800);
       // 服务员（真人）走动
       const wx = 120 + (Math.sin(t * .6) * .5 + .5) * 480;
       sprB('char-waiter-walk', wx, 1320, 196, { shadow: 'rgba(80,40,55,.2)', shadowBlur: 8 });
@@ -330,8 +347,9 @@
   function drawManage(core, t) {
     const tier = core.tier;
     bg(tier.art); // 每档一张 AI 店面图，外观真的变
-    // 排队顾客（客流看得见），经营页不显示帮工
-    const q = Math.min(8, core.queueCount);
+    // 门口等位的人真的会补进空桌，所以这里画的是实时等位人数，不是固定贴图
+    const q = Math.min(8, core.guestWaiting());
+    if (q > 0) text('门口等位 ' + core.guestWaiting() + ' 人 · 空桌补客更快', 360, 1010, 21, '#5A3B48', 'center', 800, 3);
     for (let i = 0; i < q; i++) {
       const x = 120 + (i % 4) * 148 + (i % 2) * 14, by = 1230 + Math.floor(i / 4) * 60;
       const art = i % 3 === 0 ? 'char-customer-girl' : i % 3 === 1 ? 'char-customer-elder' : 'char-customer-eat';
@@ -350,7 +368,7 @@
   class Renderer {
     constructor(canvas, core) {
       this.canvas = canvas; this.core = core; this.t = 0; this.scene = 'kitchen';
-      this.active = 'peel'; this.lastPtr = null; this.swipeDist = 0;
+      this.active = 'peel'; this.lastPtr = null; this.swipeDist = 0; this.frontServed = false;
       this._lastStagePct = 0; this._lastPeelQuarter = 0;
       setCtx(canvas.getContext('2d'));
       this.bind();
@@ -362,10 +380,18 @@
       // 打工人：每完成一道工序，老板当场结工钱，金币飘在工位上方
       c.on('earn', e => {
         if (e.source !== 'manual') return;
-        const s = ST[e.stage] || ST.peel;
+        // 上菜发生在前台，金币别飘到后厨去
+        const s = e.stage === 'serve' ? { cx: FRONT.dishX, cy: FRONT.dishY } : (ST[e.stage] || ST.peel);
         A.sfx('coin');
         float('+' + fmt(e.amount) + ' 币', s.cx, s.cy - 178, 'earn', '#FFE07A');
         burst('coin', s.cx, s.cy - 70, 3, { h: 32, life: .8 });
+      });
+      // 客人吃完离席：看得见「被服务走一位」，空桌随后补客
+      c.on('guest', e => {
+        const g = FRONT.seats[e.index];
+        if (!g) return;
+        float('吃好啦', g.x, g.by - 214, 'guest', '#FFF0B0');
+        burst('heart', g.x, g.by - 130, 3, { h: 30, life: .8 });
       });
       c.on('unlock', e => { A.sfx('unlock'); this.celebrateConfetti(); });
       c.on('shop', () => { A.sfx('shop'); this.celebrateConfetti(); });
@@ -428,7 +454,7 @@
           }
         } else if (this.scene === 'front') {
           if (Math.hypot(p.x - FRONT.dishX, p.y - FRONT.dishY) < 100 && this.core.stageUsable('serve')) {
-            this.frontDrag = true;
+            this.frontDrag = true; this.frontServed = false; // 一次手势只上一份
           }
         }
       };
@@ -461,20 +487,22 @@
           }
           this._lastStagePct = after;
         }
-        if (this.frontDrag) {
-          // 拖菜到顾客 → 上菜
-          for (const g of FRONT.guests) {
+        if (this.frontDrag && !this.frontServed) {
+          // 一次滑动 = 一份上菜：拖给谁，谁吃完离席；空桌不响应
+          for (const g of frontSeats(this.core)) {
+            if (!g.here) continue;
             if (Math.hypot(p.x - g.x, p.y - (g.by - 100)) < 110) {
-              const before = this.core.workPct('serve');
-              this.core.manualWork('serve', d * 1.4);
-              if (Math.random() < .3) spawn('dish-stirfry', p.x, p.y, { vx: 0, vy: -60, h: 30, life: .6 });
+              if (this.core.serveOnce(g.index)) {
+                this.frontServed = true; // 抬手再拖才能上下一份
+                if (Math.random() < .3) spawn('dish-stirfry', p.x, p.y, { vx: 0, vy: -60, h: 30, life: .6 });
+              }
               break;
             }
           }
         }
         this.lastPtr = p;
       };
-      const up = e => { knife.down = false; this.frontDrag = false; this.lastPtr = null; };
+      const up = e => { knife.down = false; this.frontDrag = false; this.frontServed = false; this.lastPtr = null; };
       cv.addEventListener('pointerdown', down, { passive: false });
       cv.addEventListener('pointermove', move, { passive: false });
       cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);

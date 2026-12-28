@@ -56,6 +56,7 @@
     { id: 'cookQuality',name: '菜品品质', stage: 'cook',  baseCost: 300, growth: 1.75, pct: 0.12, kind: 'price' },
     { id: 'serveCharm', name: '服务魅力', stage: 'serve', baseCost: 260, growth: 1.75, pct: 0.12, kind: 'price' },
     { id: 'marketing',  name: '门口招牌', stage: 'serve', baseCost: 400, growth: 1.75, pct: 1,    kind: 'queue' },
+    { id: 'storage',    name: '备料筐',   stage: 'peel',  baseCost: 260, growth: 1.80, pct: 30,   kind: 'stock' }, // 一次一客上菜快，筐就能花钱买大
   ];
   const UPGRADE_MAP = Object.fromEntries(UPGRADES.map(u => [u.id, u]));
 
@@ -84,8 +85,10 @@
   const AD = { unlockAfterSec: 600, durationSec: 120, cooldownSec: 600, mockWatchSec: 3, dailyCap: 10, firstGateSec: 60 };
   const OFFLINE = { efficiency: 0.4, capSec: 8 * 3600, minSec: 300 };
   // 备料筐：终端成品小筐；一旦下游解锁，这一格就变成「原料筐」，容量随店面档位一起升级
-  const STOCK_CAP = { base: 30, pipeline: 120, perTier: 60 };
+  const STOCK_CAP = { base: 30, pipeline: 120, perTier: 60, perUpgrade: 30 };
   const DOWNSTREAM = { peel: 'chop', chop: 'cook', cook: 'serve', serve: null };
+  // 前台食客：上菜必须有人在座，客人吃完离席、空位按节奏补客（画面里的人 = 能不能上菜）
+  const GUEST = { base: 3, spawnSec: 1.05, spawnPerTier: 0.10, spawnPerMarketing: 0.07, minSpawnSec: 0.34, maxCap: 24 };
   const SPECIALS = [
     { stage: 'peel',  name: '今日时令 · 新土豆上市，削好售价 x1.5' },
     { stage: 'chop',  name: '今日时令 · 刀工节，切好售价 x1.5' },
@@ -153,7 +156,7 @@
       unlocks: { knife1: false, chop: false, cook: false, serve: false },
       helpers: { peeler: 0, chopper: 0, chef: 0, waiter: 0 },
       helperLevels: { peeler: 0, chopper: 0, chef: 0, waiter: 0 },
-      upgrades: { peelRange: 0, peelSpeed: 0, chopSpeed: 0, cookQuality: 0, serveCharm: 0, marketing: 0 },
+      upgrades: { peelRange: 0, peelSpeed: 0, chopSpeed: 0, cookQuality: 0, serveCharm: 0, marketing: 0, storage: 0 },
       shopTier: 0,
       reputation: 60,
       hiddenMenu: false,
@@ -163,6 +166,7 @@
                professionSwitches: 0, offlineEarned: 0 },
       ad: { date: todayStr(new Date(now)), used: 0, lastWatch: -1e12, buffUntil: 0, buffType: '' },
       specialDay: todayStr(new Date(now)),
+      guests: Array.from({ length: GUEST.base }, () => ({ here: true, wait: 0 })),
       playSec: 0,
       startedAt: now,
       lastSeen: now,
@@ -210,9 +214,49 @@
       for (let i = 0; i < GOALS.length; i++) { if (l >= GOALS[i].lifetime) { g = GOALS[i]; n = GOALS[i + 1] || null; } }
       return { cur: g, next: n, pct: n ? (l - g.lifetime) / (n.lifetime - g.lifetime) : 1 };
     }
-    get queueCount() {
-      const base = this.tier.queue + this.state.upgrades.marketing;
-      return this.state.reputation < 20 ? Math.max(0, Math.floor(base * 0.35)) : base;
+    /* --- 前台食客：座位数、在座人数、补客节奏 --- */
+    guestCap() {
+      const cap = Math.min(GUEST.maxCap, GUEST.base + this.tier.queue + this.state.upgrades.marketing);
+      return this.state.reputation < 20 ? Math.max(1, Math.floor(cap * 0.35)) : cap;
+    }
+    get queueCount() { return this.guestCap(); } // 经营页排队人数与前台座位口径统一
+    /** 门口有人等位，空桌就被立刻填上；没人排队才按基础节奏慢慢等客 */
+    guestSpawnSec() {
+      const base = Math.max(GUEST.minSpawnSec,
+        GUEST.spawnSec - GUEST.spawnPerTier * this.state.shopTier - GUEST.spawnPerMarketing * this.state.upgrades.marketing);
+      const q = Math.min(6, this.guestWaiting());
+      return Math.max(0.12, base / (1 + 0.45 * q));
+    }
+    /** 前台固定 3 张桌子 = 3 个可上菜座位；口碑差时冷清到 1~2 桌，店大也只能勉强留住熟客 */
+    syncGuests() {
+      const s = this.state;
+      const cap = this.state.reputation < 20
+        ? Math.max(1, Math.min(2, 1 + Math.floor(this.state.shopTier / 3))) : GUEST.base;
+      if (!Array.isArray(s.guests)) s.guests = [];
+      while (s.guests.length < cap) s.guests.push({ here: false, wait: 0 });
+      if (s.guests.length > cap) s.guests.length = cap;
+      for (const g of s.guests) g.wait = Math.max(0, g.wait || 0);
+      return s.guests;
+    }
+    guestSeats() { return this.syncGuests(); }
+    guestHereCount() { return this.syncGuests().reduce((n, g) => n + (g.here ? 1 : 0), 0); }
+    guestHere() { return this.syncGuests().some(g => g.here); }
+    guestWaiting() { return this.guestCap() - this.guestHereCount(); } // 门口等位客流（经营页）
+    /** 消费一位在座顾客（可指定座位：拖菜给谁，谁吃完离席） */
+    consumeGuest(idx) {
+      const gs = this.syncGuests();
+      const i = typeof idx === 'number' && gs[idx] && gs[idx].here ? idx : gs.findIndex(g => g.here);
+      if (i < 0) return -1;
+      gs[i].here = false; gs[i].wait = this.guestSpawnSec();
+      this.emit('guest', { index: i, here: this.guestHereCount(), cap: gs.length });
+      return i;
+    }
+    tickGuests(dt) {
+      for (const g of this.syncGuests()) {
+        if (g.here) continue;
+        g.wait -= dt;
+        if (g.wait <= 0) { g.here = true; g.wait = 0; }
+      }
     }
     repMul() { return 0.9 + (this.state.reputation / 100) * 0.2; }
     priceMul(stage) {
@@ -289,7 +333,8 @@
         if (!this.stageUsable(u.stage)) continue;
         const lv = s.upgrades[u.id];
         const eff = u.kind === 'speed' ? '手动速度 +' + Math.round(u.pct * 100) + '%'
-          : u.kind === 'price' ? '售价 +' + Math.round(u.pct * 100) + '%' : '排队 +' + u.pct + ' 人';
+          : u.kind === 'price' ? '售价 +' + Math.round(u.pct * 100) + '%'
+          : u.kind === 'stock' ? '备料筐 +' + u.pct + ' 格' : '排队 +' + u.pct + ' 人';
         list.push({ act: 'up:' + u.id, name: u.name, cost: this.upgradeCost(u.id), art: UPG_ART[u.stage],
           desc: eff + ' · Lv' + lv + '→Lv' + (lv + 1) });
       }
@@ -315,12 +360,14 @@
       dt = clamp(dt, 0, 1);
       s.playSec += dt;
       const speedMul = this.adBuffType === 'speed' ? 2 : 1;
+      this.tickGuests(dt);
 
       // 自动产出（严格流水线：下游消耗上游库存）
       for (const h of HELPERS) {
         const st = h.stage;
         if (s.helpers[h.id] <= 0) continue;
         if (!this.stageUsable(st)) continue;
+        if (st === 'serve' && !this.guestHere()) continue; // 没客人时帮工原地待命，不丢累计进度
         if (s.coins <= 0 && this.totalWagePerSec() > 0) continue; // 欠薪停工
         this._acc[st] += this.helperRate(h.id) * speedMul * dt;
         while (this._acc[st] >= 1) {
@@ -362,19 +409,27 @@
     }
     upstream(st) { return { peel: null, chop: 'peel', cook: 'chop', serve: 'cook' }[st]; }
 
-    /** 这一格备料筐能装多少：终端成品 30；下游已解锁则扩容成原料筐，买店后仓库再升级 */
+    /** 这一格备料筐能装多少：终端成品 30；下游已解锁则扩容成原料筐，
+     *  容量随店面档位、以及花钱买的「备料筐」升级一起变大 */
     stockCap(st) {
       const down = DOWNSTREAM[st];
-      if (!down || !this.stageUsable(down)) return STOCK_CAP.base;
-      return STOCK_CAP.pipeline + STOCK_CAP.perTier * this.state.shopTier;
+      const extra = STOCK_CAP.perUpgrade * this.state.upgrades.storage;
+      if (!down || !this.stageUsable(down)) return STOCK_CAP.base + extra;
+      return STOCK_CAP.pipeline + STOCK_CAP.perTier * this.state.shopTier + extra;
     }
 
     /** 完成一道工序：进库存，老板当场结一次工钱（打工人是计件的，不经手卖货） */
-    produce(st, source) {
+    produce(st, source, guestIdx) {
       const s = this.state;
       const up = this.upstream(st);
+      // 上菜是「有人在座点单」才成立的工位：先查客人，再查菜，避免没客也白扣一份菜
+      if (st === 'serve' && !this.guestHere()) {
+        if (source === 'manual') this.emit('toast', '客人还在入座，稍等一下');
+        return false;
+      }
       if (up && s.stock[up] <= 0) { if (source === 'manual') this.emit('toast', '原料断档了，先补上游'); return false; }
       if (up) s.stock[up] -= 1;
+      if (st === 'serve') this.consumeGuest(guestIdx);
       // 筐满了老板当场收走（工钱照结，不会挂机堆出天数字）
       s.stock[st] = Math.min(this.stockCap(st), s.stock[st] + 1);
       const key = { peel: 'peeled', chop: 'chopped', cook: 'cooked', serve: 'served' }[st];
@@ -396,9 +451,31 @@
       return true;
     }
 
-    /** 手动滑动：折算工作量，刀越大范围/速度越快 */
-    manualWork(st, distance) {
+    /** 一次拖菜手势 = 一份上菜：结一份工钱、走一位顾客，不再攒进度条。
+     *  天然节流靠「后厨炒好的菜」和「在座顾客」，所以快而不崩数值 */
+    serveOnce(guestIdx) {
+      if (!this.stageUsable('serve')) return false;
+      if (!this.guestHere()) {
+        if (this._guestToastT === undefined || this.now() - this._guestToastT > 2500) {
+          this._guestToastT = this.now(); this.emit('toast', '客人还在入座，稍等一下');
+        }
+        return false;
+      }
+      if (this.state.stock.cook <= 0) { this.emit('toast', '原料断档了，先补上游'); return false; }
+      this.state.work.serve = 0; // 手动上菜不再走 work 累积，避免残留半截进度
+      return this.produce('serve', 'manual', guestIdx);
+    }
+
+    /** 手动滑动：折算工作量，刀越大范围/速度越快（数值模拟的保守连续滑动口径） */
+    manualWork(st, distance, guestIdx) {
       if (!this.stageUsable(st)) return 0;
+      if (st === 'serve' && !this.guestHere()) {
+        // 没客人时不累积假进度，明确告诉玩家在等什么（2.5 秒节流，不糊屏）
+        if (this._guestToastT === undefined || this.now() - this._guestToastT > 2500) {
+          this._guestToastT = this.now(); this.emit('toast', '客人还在入座，稍等一下');
+        }
+        return this.workPct(st);
+      }
       const s = this.state, def = STAGE_MAP[st];
       let mul = 2 * this.knife.rangeMul * this.knife.speedMul;
       if (st === 'peel') mul *= (1 + 0.10 * s.upgrades.peelRange + 0.08 * s.upgrades.peelSpeed);
@@ -408,7 +485,7 @@
       const pct = clamp(s.work[st] / def.work, 0, 1);
       if (s.work[st] >= def.work) {
         s.work[st] -= def.work;
-        this.produce(st, 'manual');
+        this.produce(st, 'manual', guestIdx);
       }
       return pct;
     }
@@ -507,8 +584,13 @@
         const n = 3 * mul; s.stock.peel = Math.min(this.stockCap('peel'), s.stock.peel + n); s.stats.peeled += n; msg = '+' + n + ' 削好土豆' + (light.rare ? ' 暴击 x5!' : '');
       } else {
         const n = 1 * mul;
-        for (let i = 0; i < n; i++) if (s.stock.cook > 0) { s.stock.cook -= 1; this.addCoins(this.unitPrice('serve')); s.stats.served += 1; }
-        msg = '神秘食客' + (light.rare ? ' 大单 x5!' : ' 光顾');
+        let served = 0;
+        for (let i = 0; i < n; i++) {
+          if (s.stock.cook <= 0 || !this.guestHere()) break;
+          s.stock.cook -= 1; this.consumeGuest();
+          this.addCoins(this.unitPrice('serve')); s.stats.served += 1; served++;
+        }
+        msg = served ? '神秘食客' + (light.rare ? ' 大单 x5!' : ' 光顾') : '客人还没入座，食客白跑一趟';
       }
       this.emit('collect', { light, msg });
       return msg;
@@ -590,12 +672,13 @@
           this.state = Object.assign(base, d);
           this.state.stats = Object.assign(base.stats, d.stats || {});
           this.state.stock = Object.assign(base.stock, d.stock || {});
-          for (const st of Object.keys(this.state.stock)) this.state.stock[st] = clamp(this.state.stock[st] || 0, 0, this.stockCap(st));
           this.state.work = Object.assign(base.work, d.work || {});
           this.state.unlocks = Object.assign(base.unlocks, d.unlocks || {});
           this.state.helpers = Object.assign(base.helpers, d.helpers || {});
           this.state.helperLevels = Object.assign(base.helperLevels, d.helperLevels || {});
           this.state.upgrades = Object.assign(base.upgrades, d.upgrades || {});
+          // 夹库存必须在 upgrades 合并之后：容量含花钱买的「备料筐」升级
+          for (const st of Object.keys(this.state.stock)) this.state.stock[st] = clamp(this.state.stock[st] || 0, 0, this.stockCap(st));
           this.state.achievements = Object.assign({}, d.achievements || {});
           this.state.ad = Object.assign(base.ad, d.ad || {});
           const day = todayStr(new Date(this.now()));
@@ -628,6 +711,6 @@
   return {
     GameCore, freshState, STAGES, STAGE_MAP, UNLOCK, CHAIN, KNIVES, HELPERS, HELPER_MAP,
     HELPER_MAX_COUNT, HELPER_MAX_LEVEL, UPGRADES, UPGRADE_MAP, SHOP_TIERS, GOALS, AD,
-    OFFLINE, STOCK_CAP, SPECIALS, ACHIEVEMENTS, COMMENTS, THUNDER, fmt, clamp, todayStr, dayIndex, checksum,
+    OFFLINE, STOCK_CAP, GUEST, SPECIALS, ACHIEVEMENTS, COMMENTS, THUNDER, fmt, clamp, todayStr, dayIndex, checksum,
   };
 });

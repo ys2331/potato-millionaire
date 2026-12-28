@@ -83,12 +83,16 @@
     $('dailyTag').textContent = core.special.name;
     $('achCount').textContent = core.achievementCount() + ' / ' + C.ACHIEVEMENTS.length;
     const adOk = core.adAvailable();
-    $('btnAd').style.display = core.mode.noAd ? 'none' : (adOk || s.playSec > C.AD.unlockAfterSec ? 'flex' : 'none');
-    $('adLeft').textContent = '剩余 ' + core.adLeft() + ' 次';
-    $('btnAd').style.opacity = adOk ? '1' : '.55';
-    $('hudMore').classList.toggle('hint', !core.mode.noAd && adOk);
+    $('btnAd').style.display = core.mode.noAd ? 'none' : 'flex'; // 与时令同栏常驻，不再藏进折叠菜单
+    $('btnAd').classList.toggle('ready', adOk);
     $('hudBadge').textContent = core.adLeft();
-    $('hudBadge').style.display = core.mode.noAd ? 'none' : 'flex'; // 角标常驻显示剩余次数；流量版零广告则隐藏
+    $('hudBadge').style.display = core.mode.noAd ? 'none' : 'flex'; // 角标跟着广告常驻显示剩余次数
+    let adTip;
+    if (s.playSec < C.AD.unlockAfterSec) adTip = Math.max(1, Math.ceil((C.AD.unlockAfterSec - s.playSec) / 60)) + ' 分钟后开放';
+    else if (core.adLeft() <= 0) adTip = '今日已看完 · 明天再来';
+    else if (!adOk) adTip = '冷却中 · 稍后可看';
+    else adTip = '点一下，领 120 秒增益';
+    $('adLeft').textContent = adTip;
     $('soundState').textContent = A.enabled ? '开' : '关';
     // 可买提示圆点
     const nu = core.nextUnlock();
@@ -168,6 +172,7 @@
         let desc;
         if (u.kind === 'speed') desc = '手速 x' + (1 + u.pct * lv).toFixed(2) + ' <em>→ x' + (1 + u.pct * (lv + 1)).toFixed(2) + '</em> · Lv' + lv;
         else if (u.kind === 'price') desc = '售价 x' + (1 + u.pct * lv).toFixed(2) + ' <em>→ x' + (1 + u.pct * (lv + 1)).toFixed(2) + '</em> · Lv' + lv;
+        else if (u.kind === 'stock') desc = '每格备料 ' + core.stockCap('peel') + ' <em>→ ' + (core.stockCap('peel') + C.STOCK_CAP.perUpgrade) + '</em> · Lv' + lv;
         else desc = '排队 ' + core.queueCount + ' <em>→ ' + (core.queueCount + 1) + ' 人</em> · Lv' + lv;
         h += row('ui-upgrade', u.name, desc, btn(fmt(cost) + ' 币', 'up:' + u.id, s.coins < cost));
       }
@@ -243,8 +248,8 @@
 
   function checkRecommend() {
     const now = performance.now();
-    // 引导 / 弹窗 / 抽屉期间不打扰，但也不清空状态，结束后会自己弹回来
-    if (!recOn || !started || modalEl || tutorialActive || drawerType) { if (recAct) hideRec(); return; }
+    // 引导 / 弹窗 / 抽屉 / 前台上菜期间不打扰：推荐卡会压住顾客，挡住拖菜手势
+    if (!recOn || !started || modalEl || tutorialActive || drawerType || rend.scene === 'front') { if (recAct) hideRec(); return; }
     const r = core.recommend();
     if (!r) { if (recAct) hideRec(); return; }
     if (recAct === r.act) { updateRecBar(now); return; }
