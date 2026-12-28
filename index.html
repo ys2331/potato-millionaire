@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#FFF1F5">
+<title>削土豆削成了百万富翁 · 小樱工坊</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+<div id="stage">
+  <canvas id="scene" width="720" height="1560"></canvas>
+  <div id="ui">
+
+    <!-- 顶部常驻：金币 / 流水线库存 / 称号 -->
+    <header id="topbar">
+      <div class="coinpill glass"><img src="assets/sprites/coin.png" alt=""><span class="num" id="coins">0</span><span class="unit">币</span></div>
+      <div id="pipeline" class="glass">
+        <button class="chip" id="chip-peel" data-stage="peel"><img src="assets/sprites/potato-peeled.png" alt=""><b id="n-peel">0</b><small>削好</small></button>
+        <span class="arrowx">›</span>
+        <button class="chip" id="chip-chop" data-stage="chop"><img src="assets/sprites/potato-slices.png" alt=""><b id="n-chop">0</b><small>切好</small></button>
+        <span class="arrowx">›</span>
+        <button class="chip" id="chip-cook" data-stage="cook"><img src="assets/sprites/dish-stirfry.png" alt=""><b id="n-cook">0</b><small>菜</small></button>
+        <button class="chip sell press" id="sellAll"><img src="assets/sprites/coin.png" alt=""><b>卖钱</b></button>
+      </div>
+      <div id="titlebar" class="glass"><span id="goalTitle">开局一个土豆</span><div class="pbar"><i id="goalFill"></i></div><span id="repTag">口碑 60</span></div>
+    </header>
+
+    <div id="hudLeft">
+      <button class="hudbtn glass press" id="btnAd" style="display:none"><img src="assets/sprites/ui-play-ad.png" alt=""><span>看广告<small id="adLeft">剩余 10 次</small></span></button>
+      <button class="hudbtn glass press" id="btnAch"><img src="assets/sprites/ui-trophy.png" alt=""><span>成就<small id="achCount">0 / 19</small></span></button>
+      <button class="hudbtn glass press" id="btnSound"><img src="assets/sprites/ui-heart.png" alt=""><span>音效<small id="soundState">开</small></span></button>
+    </div>
+    <div id="dailyTag" class="glass"></div>
+    <div id="coldTag">店里有点冷清…</div>
+    <div id="sceneHint"></div>
+
+    <div id="actionDock">
+      <button class="dockbtn up press" id="btnUpgrade"><i class="dot"></i><img src="assets/sprites/ui-upgrade.png" alt="">升级</button>
+      <button class="dockbtn hire press" id="btnHire"><i class="dot"></i><img src="assets/sprites/char-waiter.png" alt="">招人</button>
+    </div>
+
+    <nav id="tabs" class="glass">
+      <button class="tab on" data-scene="kitchen"><img src="assets/sprites/tool-peeler.png" alt="">后厨</button>
+      <button class="tab" data-scene="front"><img src="assets/sprites/char-waiter.png" alt="">前台</button>
+      <button class="tab" data-scene="manage"><img src="assets/sprites/ui-shop.png" alt="">经营</button>
+    </nav>
+
+    <div id="drawerMask"></div>
+    <aside id="drawer" class="glass">
+      <div class="dhead"><h2 id="dTitle">升级</h2><button class="dclose press" id="dClose">✕</button></div>
+      <div class="dbody" id="dBody"></div>
+    </aside>
+
+    <div id="tutorial">
+      <div id="tutHighlight"></div>
+      <div id="tutCard"><div class="tt" id="tutText"></div><div class="ts" id="tutSub"></div><button class="btn tb" id="tutNext">知道了</button></div>
+    </div>
+
+    <div id="modalRoot"></div>
+    <div id="toasts"></div>
+
+    <div id="splash">
+      <div class="veil"></div>
+      <div class="sgear press" id="sGear"><img src="assets/sprites/ui-settings.png" alt=""></div>
+      <div class="sbody">
+        <div class="stit">削土豆削成了<br>百万富翁</div>
+        <div class="ssub">小 樱 工 坊 · 出 品</div>
+        <div class="sdesc">开局一个土豆，一把削皮刀。<br>剩下的，靠你的手。</div>
+        <button class="btn press" id="btnStart">开 始 削</button>
+        <div class="sfine">零内购 · 只有你主动点的激励视频 · AI 生成美术</div>
+      </div>
+    </div>
+
+    <div id="director">
+      <div class="dcard">
+        <h2>验收导演模式</h2>
+        <div class="note">仅供逐帧检查外观 / 动画 / 弹窗，标注「沙盒」的按钮不计入正式数值口径。正式游玩从上方的「开始削」进入。</div>
+        <div class="dgrid" id="dgrid"></div>
+        <button class="btn ghost press" id="dirClose">回到游戏</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+</div>
+<script src="core.js"></script>
+<script src="audio.js"></script>
+<script src="render.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

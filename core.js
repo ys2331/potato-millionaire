@@ -1,0 +1,591 @@
+/* ============================================================
+ * 《削土豆削成了百万富翁》core.js
+ * 纯逻辑层：不依赖 DOM / Canvas，可在 Node 里单测与跑数值模拟。
+ * 沿用 v10 已验证的数值口径（Config.ts / GameCore.ts），
+ * UI 与动画层全部重写。
+ * ============================================================ */
+
+(function (root, factory) {
+  const api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.PotatoCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  /* ---------- 配置 ---------- */
+  const STAGES = [
+    { id: 'peel',  name: '削土豆',   work: 1400, price: 4,  buffer: 5 },
+    { id: 'chop',  name: '切菜',     work: 1800, price: 9,  buffer: 3 },
+    { id: 'cook',  name: '炒菜',     work: 2100, price: 22, buffer: 2 },
+    { id: 'serve', name: '上菜收银', work: 1600, price: 40, buffer: 0 },
+  ];
+  const STAGE_MAP = Object.fromEntries(STAGES.map(s => [s.id, s]));
+
+  // 严格线性解锁链
+  const UNLOCK = {
+    chop:  { cost: 200,  name: '水果刀',      desc: '解锁切菜工位 · 刀变大' },
+    cook:  { cost: 500,  name: '菜刀 + 炒锅', desc: '解锁炒菜工位 · 锅上灶' },
+    serve: { cost: 550,  name: '上菜收银',    desc: '解锁前台工位' },
+    hire:  { cost: 350,  name: '招人',        desc: '解锁真人帮工' },
+  };
+  const CHAIN = ['chop', 'cook', 'serve', 'hire'];
+
+  const KNIVES = [
+    { name: '削皮刀', rangeMul: 1,    speedMul: 1 },
+    { name: '水果刀', rangeMul: 1.25, speedMul: 1.15 },
+    { name: '菜刀',   rangeMul: 1.5,  speedMul: 1.3 },
+  ];
+
+  // 真人帮工（不用机器人 / 老鼠）
+  const HELPERS = [
+    { id: 'peeler',  stage: 'peel',  name: '后厨帮工', art: 'char-sakura',  rate: 0.25, hireCost: 350,  wagePerMin: 2,  story: '小樱 · 在后厨削了三年土豆，说每颗土豆都有自己的脾气。' },
+    { id: 'chopper', stage: 'chop',  name: '切菜工',   art: 'char-chopper', rate: 0.27, hireCost: 700,  wagePerMin: 4,  story: '阿青 · 刀工比赛没拿过奖，但切出来的丝能穿针。' },
+    { id: 'chef',    stage: 'cook',  name: '大厨',     art: 'char-chef',    rate: 0.24, hireCost: 1100, wagePerMin: 8,  story: '老周 · 只认锅气，颠勺时谁跟他说话都不理。' },
+    { id: 'waiter',  stage: 'serve', name: '服务员·收银', art: 'char-waiter', rate: 0.30, hireCost: 1400, wagePerMin: 6, story: '小满 · 记得住每位熟客的口味，笑起来像樱花。' },
+  ];
+  const HELPER_MAP = Object.fromEntries(HELPERS.map(h => [h.id, h]));
+  const HELPER_MAX_COUNT = 12;
+  const HELPER_MAX_LEVEL = 10;
+
+  const UPGRADES = [
+    { id: 'peelRange',  name: '削皮范围', stage: 'peel',  baseCost: 80,  growth: 1.70, pct: 0.10, kind: 'speed' },
+    { id: 'peelSpeed',  name: '削皮手速', stage: 'peel',  baseCost: 80,  growth: 1.70, pct: 0.08, kind: 'speed' },
+    { id: 'chopSpeed',  name: '刀工速度', stage: 'chop',  baseCost: 180, growth: 1.70, pct: 0.08, kind: 'speed' },
+    { id: 'cookQuality',name: '菜品品质', stage: 'cook',  baseCost: 300, growth: 1.75, pct: 0.12, kind: 'price' },
+    { id: 'serveCharm', name: '服务魅力', stage: 'serve', baseCost: 260, growth: 1.75, pct: 0.12, kind: 'price' },
+    { id: 'marketing',  name: '门口招牌', stage: 'serve', baseCost: 400, growth: 1.75, pct: 1,    kind: 'queue' },
+  ];
+  const UPGRADE_MAP = Object.fromEntries(UPGRADES.map(u => [u.id, u]));
+
+  const SHOP_TIERS = [
+    { name: '大排档打工', cost: 0,        priceMul: 1,   queue: 0,  art: 'shop-tier1', text: '老板管饭，土豆管够' },
+    { name: '樱花小饭馆', cost: 2500,     priceMul: 1.5, queue: 4,  art: 'shop-tier1', text: '售价 x1→x1.5 · 排队 0→4人' },
+    { name: '小餐厅',     cost: 120000,   priceMul: 2.2, queue: 6,  art: 'shop-tier2', text: '售价 x1.5→x2.2 · 排队 4→6人' },
+    { name: '大酒店',     cost: 1200000,  priceMul: 3.5, queue: 8,  art: 'shop-tier3', text: '售价 x2.2→x3.5 · 排队 6→8人' },
+    { name: '餐饮帝国',   cost: 15000000, priceMul: 6,   queue: 10, art: 'shop-tier4', text: '售价 x3.5→x6 · 排队 8→10人' },
+  ];
+
+  const GOALS = [
+    { title: '开局一个土豆', lifetime: 0,          text: '先削它，命运从土豆开始' },
+    { title: '削土豆小工',   lifetime: 50,         text: '手起皮落，老板点头' },
+    { title: '刀工入门',     lifetime: 400,        text: '菜刀在手' },
+    { title: '小饭馆老板',   lifetime: 3000,       text: '自己的店，自己的规矩' },
+    { title: '小餐厅掌柜',   lifetime: 30000,      text: '回头客比新客还多' },
+    { title: '大酒店掌门',   lifetime: 300000,     text: '宴会排到明年' },
+    { title: '百万富翁',     lifetime: 1500000,    text: '土豆削出了百万身家' },
+    { title: '一方首富',     lifetime: 12000000,   text: '整条街都是你的店' },
+    { title: '超越马斯克',   lifetime: 100000000,  text: '雷霆警告：土豆帝国降临' },
+    { title: '买下月球',     lifetime: 1000000000, text: '月球改名：土豆星' },
+  ];
+
+  const AD = { unlockAfterSec: 900, durationSec: 120, cooldownSec: 600, mockWatchSec: 3, dailyCap: 10, firstGateSec: 60 };
+  const OFFLINE = { efficiency: 0.4, capSec: 8 * 3600, minSec: 300 };
+  const SPECIALS = [
+    { stage: 'peel',  name: '今日时令 · 新土豆上市，削好售价 x1.5' },
+    { stage: 'chop',  name: '今日时令 · 刀工节，切好售价 x1.5' },
+    { stage: 'cook',  name: '今日时令 · 锅气日，菜品售价 x1.5' },
+    { stage: 'serve', name: '今日时令 · 小费日，上菜收银 x1.5' },
+  ];
+
+  const ACHIEVEMENTS = [
+    { id: 'peel1',      name: '第一颗土豆',     desc: '削好第 1 颗土豆',        metric: 'peeled',    target: 1,       reward: 2 },
+    { id: 'peel100',    name: '土豆杀手',       desc: '累计削土豆 100 颗',      metric: 'peeled',    target: 100,     reward: 30 },
+    { id: 'peel1000',   name: '帝国奠基人',     desc: '累计削土豆 1000 颗',     metric: 'peeled',    target: 1000,    reward: 300 },
+    { id: 'fruitKnife', name: '水果刀到手',     desc: '买下水果刀',             metric: 'knifeLevel',target: 1,       reward: 20 },
+    { id: 'chefKnife',  name: '菜刀解锁',       desc: '买下菜刀',               metric: 'knifeLevel',target: 2,       reward: 100 },
+    { id: 'hire1',      name: '第一个员工',     desc: '招募第 1 位帮工',        metric: 'hires',     target: 1,       reward: 50 },
+    { id: 'hire10',     name: '小团队成型',     desc: '累计招募 10 次',         metric: 'hires',     target: 10,      reward: 400 },
+    { id: 'buyShop',    name: '自己的店',       desc: '买下小饭馆',             metric: 'shopTier',  target: 1,       reward: 500 },
+    { id: 'hotel',      name: '大酒店掌门',     desc: '扩张到大酒店',           metric: 'shopTier',  target: 3,       reward: 10000 },
+    { id: 'empire',     name: '餐饮帝国',       desc: '扩张到餐饮帝国',         metric: 'shopTier',  target: 4,       reward: 100000 },
+    { id: 'ad1',        name: '广告初体验',     desc: '看完第 1 次激励视频',    metric: 'adsWatched',target: 1,       reward: 20 },
+    { id: 'ad10',       name: '翻倍常客',       desc: '累计看广告 10 次',       metric: 'adsWatched',target: 10,      reward: 200 },
+    { id: 'offline1',   name: '睡后收入',       desc: '第一次领取离线收益',     metric: 'offlineClaims', target: 1,    reward: 50 },
+    { id: 'special3',   name: '时令行家',       desc: '经历 3 个时令菜单日',    metric: 'specialDays', target: 3,      reward: 100 },
+    { id: 'rep70',      name: '口碑小店',       desc: '口碑达到 70',            metric: 'reputation',target: 70,      reward: 200 },
+    { id: 'rep90',      name: '排队王',         desc: '口碑达到 90',            metric: 'reputation',target: 90,      reward: 1500 },
+    { id: 'serve100',   name: '上菜如飞',       desc: '累计上菜 100 份',        metric: 'served',    target: 100,     reward: 300 },
+    { id: 'hiddenMenu', name: '隐藏菜单',       desc: '集齐 3 条线索',          metric: 'hiddenClues',target: 3,      reward: 500 },
+    { id: 'millionaire',name: '百万富翁',       desc: '累计收入达到 150 万',    metric: 'lifetime',  target: 1500000, reward: 5000 },
+  ];
+
+  const COMMENTS = {
+    good: ['这土豆削得比我的人生还顺','锅气直冲天灵盖，值了','服务员笑得我多给了小费','隐藏菜单名不虚传','排队半小时，吃完觉得排得值','这刀工，土豆都自卑了','老板娘亲自削的土豆就是香','下次带全家来，把招牌吃个遍'],
+    mid:  ['味道还行，就是等得有点久','土豆丝粗细不一，练练刀工','价格小贵，偶尔来一次','菜是好菜，店面再亮堂点就好了'],
+    bad:  ['等了半天菜还没上，招个人吧','口碑都快跌没了还不整改','这上菜速度，土豆都发芽了','老板，员工工资发了吗？看着没精神'],
+  };
+  const THUNDER = [
+    '一颗土豆，撬动了整条街的午饭生意。',
+    '这不是削土豆，是把命运削成薄片，再下锅爆炒。',
+    '宴会排到明年，雷霆警告：土豆帝国降临。',
+    '恭喜，你的土豆帝国已完成对月球的实际控制。',
+  ];
+
+  /* ---------- 工具 ---------- */
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function fmt(n) {
+    if (n < 1000) return Math.floor(n).toString();
+    if (n < 10000) return (n / 1000).toFixed(n < 1000 ? 2 : 1).replace(/\.0$/, '') + '千';
+    if (n < 100000000) return (n / 10000).toFixed(n < 100000 ? 1 : 0).replace(/\.0$/, '') + '万';
+    return (n / 100000000).toFixed(2).replace(/\.0+$/, '') + '亿';
+  }
+  function todayStr(d) { d = d || new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  function dayIndex(str) { const p = str.split('-').map(Number); return Math.floor(Date.UTC(p[0], p[1] - 1, p[2]) / 86400000); }
+  function checksum(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+  function b64encode(s) { return typeof btoa !== 'undefined' ? btoa(unescape(encodeURIComponent(s))) : Buffer.from(s, 'utf8').toString('base64'); }
+  function b64decode(s) { return typeof atob !== 'undefined' ? decodeURIComponent(escape(atob(s))) : Buffer.from(s, 'base64').toString('utf8'); }
+
+  /* ---------- 初始状态 ---------- */
+  function freshState(now) {
+    now = now || Date.now();
+    return {
+      v: 3,
+      coins: 0, lifetime: 0,
+      stock: { peel: 0, chop: 0, cook: 0, serve: 0 },
+      work:  { peel: 0, chop: 0, cook: 0, serve: 0 },
+      knifeLevel: 0,
+      unlocks: { chop: false, cook: false, serve: false, hire: false },
+      helpers: { peeler: 0, chopper: 0, chef: 0, waiter: 0 },
+      helperLevels: { peeler: 0, chopper: 0, chef: 0, waiter: 0 },
+      upgrades: { peelRange: 0, peelSpeed: 0, chopSpeed: 0, cookQuality: 0, serveCharm: 0, marketing: 0 },
+      shopTier: 0,
+      reputation: 60,
+      hiddenMenu: false,
+      achievements: {},
+      stats: { peeled: 0, chopped: 0, cooked: 0, served: 0, hires: 0, adsWatched: 0,
+               offlineClaims: 0, specialDays: 1, hiddenClues: 0, cookSinceClue: 0,
+               professionSwitches: 0, offlineEarned: 0 },
+      ad: { date: todayStr(new Date(now)), used: 0, lastWatch: -1e12, buffUntil: 0, buffType: '' },
+      specialDay: todayStr(new Date(now)),
+      playSec: 0,
+      startedAt: now,
+      lastSeen: now,
+      tutorialStep: 0,
+      tutorialDone: false,
+      ended: false,
+      lightNext: 45,
+      adUnlockShown: false,
+    };
+  }
+
+  /* ---------- 核心 ---------- */
+  class GameCore {
+    constructor(opts) {
+      opts = opts || {};
+      this.storage = opts.storage || null;
+      this.now = opts.now || (() => Date.now());
+      this._ev = {};
+      this.state = freshState(this.now());
+      this._acc = { peel: 0, chop: 0, cook: 0, serve: 0 };
+      this._wageAcc = 0;
+      this._repAcc = 0;
+      this._lastRevenue = 0;
+      this._revenueWindow = 0;
+      this.offlineReport = null;
+      this.loadedFromSave = false;
+      this.load();
+    }
+
+    on(ev, fn) { (this._ev[ev] = this._ev[ev] || []).push(fn); return this; }
+    emit(ev, data) { (this._ev[ev] || []).forEach(fn => fn(data)); }
+
+    /* --- 派生数值 --- */
+    get knife() { return KNIVES[this.state.knifeLevel]; }
+    get tier() { return SHOP_TIERS[this.state.shopTier]; }
+    get nextTier() { return SHOP_TIERS[this.state.shopTier + 1] || null; }
+    get special() { return SPECIALS[dayIndex(this.state.specialDay) % SPECIALS.length]; }
+    get adBuffActive() { return this.now() < this.state.ad.buffUntil; }
+    get adBuffType() { return this.adBuffActive ? this.state.ad.buffType : ''; }
+    get goal() {
+      const l = this.state.lifetime;
+      let g = GOALS[0], n = null;
+      for (let i = 0; i < GOALS.length; i++) { if (l >= GOALS[i].lifetime) { g = GOALS[i]; n = GOALS[i + 1] || null; } }
+      return { cur: g, next: n, pct: n ? (l - g.lifetime) / (n.lifetime - g.lifetime) : 1 };
+    }
+    get queueCount() {
+      const base = this.tier.queue + this.state.upgrades.marketing;
+      return this.state.reputation < 20 ? Math.max(0, Math.floor(base * 0.35)) : base;
+    }
+    repMul() { return 0.9 + (this.state.reputation / 100) * 0.2; }
+    priceMul(stage) {
+      let m = this.tier.priceMul * this.repMul();
+      if (this.state.hiddenMenu) m *= 1.10;
+      if (this.special.stage === stage) m *= 1.5;
+      if (stage === 'cook')  m *= 1 + 0.12 * this.state.upgrades.cookQuality;
+      if (stage === 'serve') m *= 1 + 0.12 * this.state.upgrades.serveCharm;
+      if (this.adBuffType === 'money') m *= 2;
+      return m;
+    }
+    unitPrice(stage) { return STAGE_MAP[stage].price * this.priceMul(stage); }
+    helperEff(count) { let s = 0; for (let i = 0; i < count; i++) s += Math.pow(0.88, i); return s; }
+    helperRate(id) {
+      const h = HELPER_MAP[id], s = this.state;
+      return h.rate * this.helperEff(s.helpers[id]) * (1 + 0.15 * s.helperLevels[id]);
+    }
+    totalWagePerSec() {
+      let w = 0;
+      for (const h of HELPERS) w += this.state.helpers[h.id] * h.wagePerMin / 60;
+      return w;
+    }
+    /** 每秒理论营收（用于离线与回本口径） */
+    revenueRate() {
+      let r = 0;
+      for (const h of HELPERS) {
+        const st = STAGE_MAP[h.stage];
+        r += this.helperRate(h.id) * st.price * this.priceMul(h.stage);
+      }
+      return r * (this.adBuffType === 'speed' ? 2 : 1);
+    }
+    helperHireCost(id) { return Math.round(HELPER_MAP[id].hireCost * Math.pow(1.18, this.state.helpers[id])); }
+    helperUpgradeCost(id) {
+      const lv = this.state.helperLevels[id];
+      return Math.round(HELPER_MAP[id].hireCost * 0.9 * Math.pow(1.55, lv));
+    }
+    upgradeCost(id) { const u = UPGRADE_MAP[id]; return Math.round(u.baseCost * Math.pow(u.growth, this.state.upgrades[id])); }
+    /** 回本秒数：价格 ÷ 边际净收益（扣工资），真实口径 */
+    payback(cost, deltaPerSec) { return deltaPerSec > 0.0001 ? cost / deltaPerSec : Infinity; }
+    hirePayback(id) {
+      const h = HELPER_MAP[id], s = this.state;
+      const before = h.rate * this.helperEff(s.helpers[id]) * (1 + 0.15 * s.helperLevels[id]);
+      const after  = h.rate * this.helperEff(s.helpers[id] + 1) * (1 + 0.15 * s.helperLevels[id]);
+      const delta = (after - before) * STAGE_MAP[h.stage].price * this.priceMul(h.stage) - h.wagePerMin / 60;
+      return this.payback(this.helperHireCost(id), delta);
+    }
+    upgradeHelperPayback(id) {
+      const h = HELPER_MAP[id], s = this.state;
+      const before = h.rate * this.helperEff(s.helpers[id]) * (1 + 0.15 * s.helperLevels[id]);
+      const after  = h.rate * this.helperEff(s.helpers[id]) * (1 + 0.15 * (s.helperLevels[id] + 1));
+      const delta = (after - before) * STAGE_MAP[h.stage].price * this.priceMul(h.stage);
+      return this.payback(this.helperUpgradeCost(id), delta);
+    }
+    nextUnlock() {
+      for (const k of CHAIN) if (!this.state.unlocks[k]) return k;
+      return null;
+    }
+
+    /* --- 主循环 --- */
+    tick(dt) {
+      const s = this.state;
+      dt = clamp(dt, 0, 1);
+      s.playSec += dt;
+      const speedMul = this.adBuffType === 'speed' ? 2 : 1;
+
+      // 自动产出（严格流水线：下游消耗上游库存）
+      for (const h of HELPERS) {
+        const st = h.stage;
+        if (s.helpers[h.id] <= 0) continue;
+        if (!this.stageUsable(st)) continue;
+        if (s.coins <= 0 && this.totalWagePerSec() > 0) continue; // 欠薪停工
+        this._acc[st] += this.helperRate(h.id) * speedMul * dt;
+        while (this._acc[st] >= 1) {
+          this._acc[st] -= 1;
+          if (!this.produce(st, 'auto')) { this._acc[st] = 0; break; }
+        }
+      }
+
+      // 工资
+      const wage = this.totalWagePerSec();
+      if (wage > 0) {
+        this._wageAcc += wage * dt;
+        if (this._wageAcc >= 1) {
+          const pay = Math.floor(this._wageAcc); this._wageAcc -= pay;
+          if (s.coins >= pay) s.coins -= pay;
+          else { s.coins = 0; s.reputation = Math.max(0, s.reputation - 1.5); this.emit('toast', '发不出工资了，帮工停工'); }
+        }
+      }
+
+      // 光点计时
+      s.lightNext -= dt;
+      if (s.lightNext <= 0) { s.lightNext = 18 + Math.random() * 18; this.emit('light', this.makeLight()); }
+
+      // 成就 / 称号
+      this.checkAchievements();
+    }
+
+    makeLight() {
+      const r = Math.random();
+      return { type: r < 0.6 ? 'coin' : r < 0.88 ? 'veg' : 'guest', rare: Math.random() < 0.08, ttl: 25 };
+    }
+
+    stageUsable(st) {
+      if (st === 'peel') return true;
+      if (st === 'chop') return this.state.unlocks.chop;
+      if (st === 'cook') return this.state.unlocks.cook;
+      if (st === 'serve') return this.state.unlocks.serve;
+      return false;
+    }
+    upstream(st) { return { peel: null, chop: 'peel', cook: 'chop', serve: 'cook' }[st]; }
+
+    /** 完成一件产品：进库存（钱在「卖」时结算，形成加工增值的真实取舍） */
+    produce(st, source) {
+      const s = this.state;
+      const up = this.upstream(st);
+      if (up && s.stock[up] <= 0) { if (source === 'manual') this.emit('toast', '原料断档了，先补上游'); return false; }
+      if (up) s.stock[up] -= 1;
+      s.stock[st] += 1;
+      const key = { peel: 'peeled', chop: 'chopped', cook: 'cooked', serve: 'served' }[st];
+      s.stats[key] += 1;
+      if (st === 'serve') { s.reputation = clamp(s.reputation + 0.12, 0, 100); }
+      if (st === 'cook') {
+        s.stats.cookSinceClue += 1;
+        if (!s.hiddenMenu && s.stats.hiddenClues < 3 && (s.stats.cookSinceClue >= 25 || Math.random() < 0.04)) {
+          s.stats.cookSinceClue = 0; s.stats.hiddenClues += 1;
+          this.emit('clue', s.stats.hiddenClues);
+          if (s.stats.hiddenClues >= 3) { s.hiddenMenu = true; this.emit('toast', '隐藏菜单解锁！全店售价 +10%'); }
+        }
+      }
+      this.emit('produce', { stage: st, source, price: this.unitPrice(st) });
+      return true;
+    }
+
+    /** 手动滑动：折算工作量，刀越大范围/速度越快 */
+    manualWork(st, distance) {
+      if (!this.stageUsable(st)) return 0;
+      const s = this.state, def = STAGE_MAP[st];
+      let mul = 2 * this.knife.rangeMul * this.knife.speedMul;
+      if (st === 'peel') mul *= (1 + 0.10 * s.upgrades.peelRange + 0.08 * s.upgrades.peelSpeed);
+      if (st === 'chop') mul *= (1 + 0.08 * s.upgrades.chopSpeed);
+      const gain = clamp(distance, 0, 260) * mul;
+      s.work[st] += gain;
+      const pct = clamp(s.work[st] / def.work, 0, 1);
+      if (s.work[st] >= def.work) {
+        s.work[st] -= def.work;
+        this.produce(st, 'manual');
+      }
+      return pct;
+    }
+    workPct(st) { return clamp(this.state.work[st] / STAGE_MAP[st].work, 0, 1); }
+
+    /** 卖库存：只为「已解锁的下游工位」留缓冲防断档；开局只削土豆时不留，保证削一个就能卖一个 */
+    sellable(st) {
+      const downstream = { peel: 'chop', chop: 'cook', cook: 'serve', serve: null }[st];
+      const buf = downstream && this.stageUsable(downstream) ? STAGE_MAP[st].buffer : 0;
+      return Math.max(0, this.state.stock[st] - buf);
+    }
+    sell(st) {
+      const n = this.sellable(st);
+      if (n <= 0) return 0; // 提示交给调用方，绝不因一键全卖而连发 4 条 toast 糊屏
+      const p = this.unitPrice(st), total = n * p;
+      this.state.stock[st] -= n;
+      this.addCoins(total);
+      this._lastRevenue += total;
+      this.emit('sell', { stage: st, count: n, total, price: p });
+      return total;
+    }
+    sellAll() {
+      let total = 0;
+      for (const st of ['serve', 'cook', 'chop', 'peel']) total += this.sell(st);
+      return total;
+    }
+    addCoins(n) { this.state.coins += n; this.state.lifetime += n; }
+
+    /* --- 购买 --- */
+    buyUnlock(key) {
+      const u = UNLOCK[key], s = this.state;
+      if (!u || s.unlocks[key]) return false;
+      if (this.nextUnlock() !== key) return false;
+      if (s.coins < u.cost) return false;
+      s.coins -= u.cost;
+      s.unlocks[key] = true;
+      if (key === 'chop') s.knifeLevel = 1;
+      if (key === 'cook') s.knifeLevel = 2;
+      this.emit('unlock', { key, ...u });
+      this.checkAchievements();
+      return true;
+    }
+    buyUpgrade(id) {
+      const u = UPGRADE_MAP[id], s = this.state;
+      if (!u) return false;
+      if (u.stage !== 'peel' && !this.stageUsable(u.stage)) return false;
+      const c = this.upgradeCost(id);
+      if (s.coins < c) return false;
+      s.coins -= c; s.upgrades[id] += 1;
+      this.emit('upgrade', { id, name: u.name, level: s.upgrades[id] });
+      return true;
+    }
+    hire(id) {
+      const h = HELPER_MAP[id], s = this.state;
+      if (!s.unlocks.hire || !this.stageUsable(h.stage)) return false;
+      if (s.helpers[id] >= HELPER_MAX_COUNT) return false;
+      const c = this.helperHireCost(id);
+      if (s.coins < c) return false;
+      s.coins -= c; s.helpers[id] += 1; s.stats.hires += 1;
+      this.emit('hire', { id, name: h.name, count: s.helpers[id], story: h.story });
+      this.checkAchievements();
+      return true;
+    }
+    upgradeHelper(id) {
+      const h = HELPER_MAP[id], s = this.state;
+      if (s.helpers[id] <= 0 || s.helperLevels[id] >= HELPER_MAX_LEVEL) return false;
+      const c = this.helperUpgradeCost(id);
+      if (s.coins < c) return false;
+      s.coins -= c; s.helperLevels[id] += 1;
+      this.emit('helperLevel', { id, name: h.name, level: s.helperLevels[id] });
+      return true;
+    }
+    buyShop() {
+      const s = this.state, n = this.nextTier;
+      if (!n || s.coins < n.cost) return false;
+      const from = this.tier;
+      s.coins -= n.cost; s.shopTier += 1;
+      this.emit('shop', { from, to: n, tier: s.shopTier });
+      this.checkAchievements();
+      return true;
+    }
+
+    /* --- 广告 --- */
+    adAvailable() {
+      const s = this.state;
+      if (s.ad.date !== todayStr(new Date(this.now()))) { s.ad.date = todayStr(new Date(this.now())); s.ad.used = 0; }
+      if (s.playSec < AD.firstGateSec || s.playSec < AD.unlockAfterSec) return false;
+      if (s.ad.used >= AD.dailyCap) return false;
+      if (this.now() - s.ad.lastWatch < AD.cooldownSec * 1000) return false;
+      return true;
+    }
+    adLeft() { return AD.dailyCap - this.state.ad.used; }
+    watchAd(type) {
+      if (!this.adAvailable()) return false;
+      const s = this.state;
+      s.ad.used += 1; s.ad.lastWatch = this.now();
+      s.ad.buffUntil = this.now() + AD.durationSec * 1000;
+      s.ad.buffType = type;
+      s.stats.adsWatched += 1;
+      this.emit('ad', { type, left: this.adLeft() });
+      this.checkAchievements();
+      return true;
+    }
+
+    /* --- 光点 --- */
+    collectLight(light) {
+      const s = this.state, mul = light.rare ? 5 : 1;
+      let msg = '';
+      if (light.type === 'coin') {
+        const c = Math.max(4, this.unitPrice('peel') * 6) * mul;
+        this.addCoins(c); msg = '+' + fmt(c) + ' 币' + (light.rare ? ' 暴击 x5!' : '');
+      } else if (light.type === 'veg') {
+        const n = 3 * mul; s.stock.peel += n; s.stats.peeled += n; msg = '+' + n + ' 削好土豆' + (light.rare ? ' 暴击 x5!' : '');
+      } else {
+        const n = 1 * mul;
+        for (let i = 0; i < n; i++) if (s.stock.cook > 0) { s.stock.cook -= 1; this.addCoins(this.unitPrice('serve')); s.stats.served += 1; }
+        msg = '神秘食客' + (light.rare ? ' 大单 x5!' : ' 光顾');
+      }
+      this.emit('collect', { light, msg });
+      return msg;
+    }
+
+    /* --- 离线 --- */
+    computeOffline() {
+      const s = this.state, el = (this.now() - s.lastSeen) / 1000;
+      if (el < OFFLINE.minSec) return null;
+      const cap = Math.min(el, OFFLINE.capSec);
+      const rate = this.revenueRate() - this.totalWagePerSec();
+      if (rate <= 0) return null;
+      const amount = Math.floor(cap * OFFLINE.efficiency * rate);
+      if (amount <= 0) return null;
+      const rows = HELPERS.filter(h => s.helpers[h.id] > 0).map(h => ({
+        name: h.name, count: s.helpers[h.id],
+        amount: Math.floor(cap * OFFLINE.efficiency * this.helperRate(h.id) * STAGE_MAP[h.stage].price * this.priceMul(h.stage)),
+      }));
+      return { seconds: el, capped: cap > el - 1 ? false : true, amount, rows, special: this.special.name,
+               double: this.adAvailable() };
+    }
+    claimOffline(double) {
+      const rep = this.offlineReport;
+      if (!rep) return 0;
+      let amount = rep.amount;
+      if (double && this.adAvailable()) { this.watchAd('offline'); amount *= 2; }
+      this.addCoins(amount);
+      this.state.stats.offlineClaims += 1;
+      this.state.stats.offlineEarned += amount;
+      this.emit('offlineClaim', amount);
+      this.offlineReport = null;
+      this.checkAchievements();
+      return amount;
+    }
+
+    /* --- 成就 --- */
+    metric(name) {
+      const s = this.state;
+      if (name === 'knifeLevel') return s.knifeLevel;
+      if (name === 'shopTier') return s.shopTier;
+      if (name === 'reputation') return s.reputation;
+      return s.stats[name] || 0;
+    }
+    checkAchievements() {
+      const s = this.state;
+      for (const a of ACHIEVEMENTS) {
+        if (s.achievements[a.id]) continue;
+        if (this.metric(a.metric) >= a.target) {
+          s.achievements[a.id] = true;
+          this.addCoins(a.reward);
+          this.emit('achievement', a);
+        }
+      }
+    }
+    achievementCount() { return Object.keys(this.state.achievements).length; }
+
+    /* --- 存档：校验和信封 + 主备双轮转 --- */
+    serialize() { return JSON.stringify({ v: 3, t: this.now(), d: this.state, c: checksum(JSON.stringify(this.state)) }); }
+    save() {
+      if (!this.storage) return;
+      const s = this.state; s.lastSeen = this.now();
+      const env = this.serialize();
+      try {
+        const prev = this.storage.getItem('potato-main');
+        if (prev) this.storage.setItem('potato-backup', prev);
+        this.storage.setItem('potato-main', env);
+      } catch (e) { /* 容量满时忽略 */ }
+    }
+    load() {
+      if (!this.storage) return;
+      for (const key of ['potato-main', 'potato-backup']) {
+        try {
+          const raw = this.storage.getItem(key); if (!raw) continue;
+          const env = JSON.parse(raw);
+          if (!env || !env.d || env.c !== checksum(JSON.stringify(env.d))) continue;
+          const d = env.d;
+          if (d.v !== 3 || typeof d.coins !== 'number') continue;
+          const base = freshState(this.now());
+          this.state = Object.assign(base, d);
+          this.state.stats = Object.assign(base.stats, d.stats || {});
+          this.state.stock = Object.assign(base.stock, d.stock || {});
+          this.state.work = Object.assign(base.work, d.work || {});
+          this.state.unlocks = Object.assign(base.unlocks, d.unlocks || {});
+          this.state.helpers = Object.assign(base.helpers, d.helpers || {});
+          this.state.helperLevels = Object.assign(base.helperLevels, d.helperLevels || {});
+          this.state.upgrades = Object.assign(base.upgrades, d.upgrades || {});
+          this.state.achievements = Object.assign({}, d.achievements || {});
+          this.state.ad = Object.assign(base.ad, d.ad || {});
+          const day = todayStr(new Date(this.now()));
+          if (this.state.specialDay !== day) { this.state.specialDay = day; this.state.stats.specialDays = (this.state.stats.specialDays || 1) + 1; }
+          if (this.state.ad.date !== day) { this.state.ad.date = day; this.state.ad.used = 0; }
+          this.offlineReport = this.computeOffline();
+          this.loadedFromSave = true;
+          return;
+        } catch (e) { /* 坏档回退备份 */ }
+      }
+    }
+    exportCode() { return 'POTATO1.' + b64encode(this.serialize()); }
+    importCode(code) {
+      if (typeof code !== 'string' || !code.startsWith('POTATO1.')) return false;
+      try {
+        const env = JSON.parse(b64decode(code.slice(8)));
+        if (env.c !== checksum(JSON.stringify(env.d))) return false;
+        if (this.storage) this.storage.setItem('potato-main', JSON.stringify(env));
+        this.load(); return true;
+      } catch (e) { return false; }
+    }
+    reset() {
+      this.state = freshState(this.now());
+      this.loadedFromSave = false; this.offlineReport = null;
+      this._acc = { peel: 0, chop: 0, cook: 0, serve: 0 }; this._wageAcc = 0;
+      if (this.storage) { this.storage.removeItem('potato-main'); this.storage.removeItem('potato-backup'); }
+    }
+  }
+
+  return {
+    GameCore, freshState, STAGES, STAGE_MAP, UNLOCK, CHAIN, KNIVES, HELPERS, HELPER_MAP,
+    HELPER_MAX_COUNT, HELPER_MAX_LEVEL, UPGRADES, UPGRADE_MAP, SHOP_TIERS, GOALS, AD,
+    OFFLINE, SPECIALS, ACHIEVEMENTS, COMMENTS, THUNDER, fmt, clamp, todayStr, dayIndex, checksum,
+  };
+});

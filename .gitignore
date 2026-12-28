@@ -1,0 +1,7 @@
+# 本地预览与验收产物
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+edge-profile/
+node_modules/
