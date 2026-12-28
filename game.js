@@ -28,12 +28,13 @@
     setTimeout(() => { d.style.transition = 'opacity .35s,transform .35s'; d.style.opacity = '0'; d.style.transform = 'translateY(-16px)'; setTimeout(() => d.remove(), 380); }, 2400);
   }
   function hint(msg) { const e = $('sceneHint'); e.textContent = msg; e.classList.add('show'); clearTimeout(hintTimer); hintTimer = setTimeout(() => e.classList.remove('show'), 1900); }
+  function closeHudMenu() { $('hudMenu').classList.remove('on'); }
   function rectOf(el) { const r = el.getBoundingClientRect(), st = $('stage').getBoundingClientRect();
     const s = st.width / W; return { x: (r.left - st.left) / s, y: (r.top - st.top) / s, w: r.width / s, h: r.height / s }; }
 
   /* ---------- 弹窗 ---------- */
   function modal(inner, opts) {
-    closeModal();
+    closeModal(); closeHudMenu();
     $('toasts').innerHTML = '';            // 弹屏时清掉飘着的 toast，结算/庆祝界面不被引流
     $('tutorial').style.display = 'none';   // 引导卡不压在弹屏上
     const m = document.createElement('div'); m.className = 'modal';
@@ -85,6 +86,8 @@
     $('btnAd').style.display = core.mode.noAd ? 'none' : (adOk || s.playSec > C.AD.unlockAfterSec ? 'flex' : 'none');
     $('adLeft').textContent = '剩余 ' + core.adLeft() + ' 次';
     $('btnAd').style.opacity = adOk ? '1' : '.55';
+    $('hudMore').classList.toggle('hint', !core.mode.noAd && adOk);
+    $('hudBadge').textContent = core.adLeft();
     $('soundState').textContent = A.enabled ? '开' : '关';
     // 可买提示圆点
     const nu = core.nextUnlock();
@@ -114,6 +117,7 @@
 
   /* ---------- 抽屉 ---------- */
   function openDrawer(type) {
+    closeHudMenu();
     drawerType = type;
     // 开关先停旧 tween：用 class 直接切换并强制 reflow
     $('drawer').classList.remove('on'); void $('drawer').offsetWidth;
@@ -577,6 +581,10 @@
   $('btnAd').addEventListener('click', openAd);
   $('btnSound').addEventListener('click', () => { A.setEnabled(!A.enabled); A.sfx('tick'); updateTop(); });
   $('btnSet').addEventListener('click', openSettings);
+  // 左上功能折进一个小按钮，默认不挡后厨；点开才是临时菜单
+  $('hudMore').addEventListener('click', e => { e.stopPropagation(); $('hudMenu').classList.toggle('on'); A.sfx('tick'); });
+  $('hudMenu').addEventListener('click', e => { if (e.target.closest('.hudbtn')) closeHudMenu(); });
+  document.addEventListener('click', e => { if (!e.target.closest('#hudLeft')) closeHudMenu(); });
   $('dClose').addEventListener('click', closeDrawer);
   $('drawerMask').addEventListener('click', closeDrawer);
   $('pipeline').addEventListener('click', () => hint('老板当场结工钱 · 这栏只是今天的备料'));
