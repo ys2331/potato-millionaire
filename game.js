@@ -232,7 +232,7 @@
   const REC_REST_MS = 12000; // 自动收起后的冷却，之后仍会自动再弹
   const REC_SKIP_MS = 60000; // 点 ✕ 跳过这一件的时长
   let recOn = localStorage.getItem('potato-rec') !== 'off';
-  let recAuto = localStorage.getItem('potato-rec-auto') !== 'off';
+  let recAuto = localStorage.getItem('potato-rec-auto') === 'on'; // 默认不替玩家做决定：只递卡，8 秒自动收起
   let recAct = '', recDeadline = 0, recNextShow = 0, recBuyTimer = 0, recHideTimer = 0;
   const recSkip = new Map();
 
@@ -501,7 +501,8 @@
     const card = modal('<h2>设 置</h2>' +
       '<div class="brk"><div><span>存档</span><b>校验和信封 + 主备双轮转</b></div>' +
       '<div><span>广告</span><b>' + (core.mode.noAd ? '流量版 · 无广告' : '零内购 · 只做激励视频') + '</b></div>' +
-      '<div><span>美术</span><b>AI 生成 · 保留标识</b></div></div>' +
+      '<div><span>美术</span><b>AI 生成 · 保留标识</b></div>' +
+      '<div><span>推荐卡</span><b>只递卡 · 8 秒自动收起 · 不代买</b></div></div>' +
       '<button class="btn ghost press" data-s="export">复制导出码</button>' +
       '<button class="btn ghost press" data-s="import">粘贴导入存档</button>' +
       '<button class="btn ghost press" data-s="sound">' + (A.enabled ? '关闭音效' : '打开音效') + '</button>' +
