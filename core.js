@@ -83,6 +83,9 @@
   // 广告在「菜刀遥遥无期」的瓶颈期开放，才真的有加速意义
   const AD = { unlockAfterSec: 600, durationSec: 120, cooldownSec: 600, mockWatchSec: 3, dailyCap: 10, firstGateSec: 60 };
   const OFFLINE = { efficiency: 0.4, capSec: 8 * 3600, minSec: 300 };
+  // 备料筐：终端成品小筐；一旦下游解锁，这一格就变成「原料筐」，容量随店面档位一起升级
+  const STOCK_CAP = { base: 30, pipeline: 120, perTier: 60 };
+  const DOWNSTREAM = { peel: 'chop', chop: 'cook', cook: 'serve', serve: null };
   const SPECIALS = [
     { stage: 'peel',  name: '今日时令 · 新土豆上市，削好售价 x1.5' },
     { stage: 'chop',  name: '今日时令 · 刀工节，切好售价 x1.5' },
@@ -325,14 +328,21 @@
     }
     upstream(st) { return { peel: null, chop: 'peel', cook: 'chop', serve: 'cook' }[st]; }
 
+    /** 这一格备料筐能装多少：终端成品 30；下游已解锁则扩容成原料筐，买店后仓库再升级 */
+    stockCap(st) {
+      const down = DOWNSTREAM[st];
+      if (!down || !this.stageUsable(down)) return STOCK_CAP.base;
+      return STOCK_CAP.pipeline + STOCK_CAP.perTier * this.state.shopTier;
+    }
+
     /** 完成一道工序：进库存，老板当场结一次工钱（打工人是计件的，不经手卖货） */
     produce(st, source) {
       const s = this.state;
       const up = this.upstream(st);
       if (up && s.stock[up] <= 0) { if (source === 'manual') this.emit('toast', '原料断档了，先补上游'); return false; }
       if (up) s.stock[up] -= 1;
-      // 备料筐最多 30，放不下的老板收走（工钱照结，不会堆出天数字）
-      s.stock[st] = Math.min(30, s.stock[st] + 1);
+      // 筐满了老板当场收走（工钱照结，不会挂机堆出天数字）
+      s.stock[st] = Math.min(this.stockCap(st), s.stock[st] + 1);
       const key = { peel: 'peeled', chop: 'chopped', cook: 'cooked', serve: 'served' }[st];
       s.stats[key] += 1;
       const earned = this.unitPrice(st);
@@ -460,7 +470,7 @@
         const c = Math.max(4, this.unitPrice('peel') * 6) * mul;
         this.addCoins(c); msg = '+' + fmt(c) + ' 币' + (light.rare ? ' 暴击 x5!' : '');
       } else if (light.type === 'veg') {
-        const n = 3 * mul; s.stock.peel = Math.min(30, s.stock.peel + n); s.stats.peeled += n; msg = '+' + n + ' 削好土豆' + (light.rare ? ' 暴击 x5!' : '');
+        const n = 3 * mul; s.stock.peel = Math.min(this.stockCap('peel'), s.stock.peel + n); s.stats.peeled += n; msg = '+' + n + ' 削好土豆' + (light.rare ? ' 暴击 x5!' : '');
       } else {
         const n = 1 * mul;
         for (let i = 0; i < n; i++) if (s.stock.cook > 0) { s.stock.cook -= 1; this.addCoins(this.unitPrice('serve')); s.stats.served += 1; }
@@ -546,6 +556,7 @@
           this.state = Object.assign(base, d);
           this.state.stats = Object.assign(base.stats, d.stats || {});
           this.state.stock = Object.assign(base.stock, d.stock || {});
+          for (const st of Object.keys(this.state.stock)) this.state.stock[st] = clamp(this.state.stock[st] || 0, 0, this.stockCap(st));
           this.state.work = Object.assign(base.work, d.work || {});
           this.state.unlocks = Object.assign(base.unlocks, d.unlocks || {});
           this.state.helpers = Object.assign(base.helpers, d.helpers || {});
@@ -583,6 +594,6 @@
   return {
     GameCore, freshState, STAGES, STAGE_MAP, UNLOCK, CHAIN, KNIVES, HELPERS, HELPER_MAP,
     HELPER_MAX_COUNT, HELPER_MAX_LEVEL, UPGRADES, UPGRADE_MAP, SHOP_TIERS, GOALS, AD,
-    OFFLINE, SPECIALS, ACHIEVEMENTS, COMMENTS, THUNDER, fmt, clamp, todayStr, dayIndex, checksum,
+    OFFLINE, STOCK_CAP, SPECIALS, ACHIEVEMENTS, COMMENTS, THUNDER, fmt, clamp, todayStr, dayIndex, checksum,
   };
 });

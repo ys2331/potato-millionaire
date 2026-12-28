@@ -69,7 +69,10 @@
     if (Math.abs(s.coins - displayCoins) < 1) displayCoins = s.coins;
     $('coins').textContent = fmt(Math.max(0, displayCoins));
     for (const st of ['peel', 'chop', 'cook']) {
+      const cap = core.stockCap(st);
       $('n-' + st).textContent = s.stock[st];
+      $('cap-' + st).textContent = '/' + cap;
+      $('chip-' + st).classList.toggle('full', s.stock[st] >= cap);
     }
     const g = core.goal;
     $('goalTitle').textContent = g.cur.title;
@@ -326,7 +329,8 @@
     core.on('clue', n => toast('神秘食客留下线索 ' + n + '/3', true));
     core.on('achievement', a => toast('成就 · ' + a.name + '  +' + fmt(a.reward), true));
     core.on('unlock', e => {
-      toast('解锁 · ' + e.name, true);
+      const capOf = { chop: 'peel', cook: 'chop', serve: 'cook' }[e.key];
+      toast('解锁 · ' + e.name + (capOf ? ' · 备料筐扩到 ' + core.stockCap(capOf) : ''), true);
       rend.celebrateConfetti();
     });
     core.on('hireOpen', () => { toast('自己的店开张了 · 可以招人上工了', true); hint('去招人，让工位上的人动起来'); });
@@ -346,6 +350,7 @@
       '<div class="pair"><figure><img src="' + icoPath(e.from.art) + '"><figcaption>' + e.from.name + ' · 售价 x' + e.from.priceMul + ' · 排队 ' + e.from.queue + '人</figcaption></figure>' +
       '<div class="arw">→</div><figure><img src="' + icoPath(e.to.art) + '"><figcaption>' + e.to.name + ' · 售价 x' + e.to.priceMul + ' · 排队 ' + e.to.queue + '人</figcaption></figure></div>' +
       '<p>' + e.to.text + '</p>' +
+      (core.stageUsable('chop') ? '<p style="font-size:20px;color:#7A5C68;font-weight:700;margin-top:10px">仓库升级 · 每格备料筐扩到 ' + core.stockCap('chop') + ' 份</p>' : '') +
       '<p style="color:#E84C82;font-weight:800;font-size:25px;margin-top:14px">' + C.THUNDER[Math.min(C.THUNDER.length - 1, e.tier - 1)] + '</p>' +
       '<button class="btn gold press" data-m="close">继 续 经 营</button>');
     confetti(card, 40); A.sfx('shop');
